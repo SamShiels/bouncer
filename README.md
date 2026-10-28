@@ -1,4 +1,4 @@
-# Phone Shield
+# Bouncer
 
 An Android app for stopping spam calls, built for use in **South Africa**.
 It is a local-first alternative to Truecaller: no account, no cloud, no
@@ -8,10 +8,10 @@ analytics, works offline from first install.
 
 Android lets the user designate up to one app as the **call screening**
 app (Android 11+) and one app as the **call redirection** app (Android 7+).
-Phone Shield asks for both during onboarding:
+Bouncer asks for both during onboarding:
 
 - **Call screening** — every incoming call is handed to the app with ~2
-  seconds to answer. Phone Shield runs an in-memory lookup (no database,
+  seconds to answer. Bouncer runs an in-memory lookup (no database,
   no network on this path) and either
   - *rejects* the call (`setRejectCall(true)`), or
   - *silences* it (`setSilenceCall(true)`): it connects without ringing and
@@ -48,7 +48,7 @@ South-Africa-specific spam-number database. Truecaller has measured
 ~17.5 billion SA spam calls in H1 2026, but its data is proprietary. The
 largest public DB, [CallShield](https://github.com/SysAdminDoc/CallShield),
 is MIT-licensed but built from US FCC/FTC complaint data — its 51k+ entries
-contain **zero +27 numbers**. PhoneShield therefore layers:
+contain **zero +27 numbers**. Bouncer therefore layers:
 
 | Layer | What it catches in SA | How it updates |
 |---|---|---|
@@ -92,19 +92,19 @@ One-time setup (needs `/dev/kvm` for a usable boot; ~4 GB for the system image):
 export JAVA_HOME=/path/to/jdk17 ANDROID_HOME=/path/to/android-sdk
 export PATH=$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator
 sdkmanager "emulator" "system-images;android-35;google_apis;x86_64"
-avdmanager create avd -n PhoneShield -k "system-images;android-35;google_apis;x86_64" -d pixel_7
+avdmanager create avd -n Bouncer -k "system-images;android-35;google_apis;x86_64" -d pixel_7
 ```
 
 Then, per session:
 
 ```bash
-emulator -avd PhoneShield -no-window -no-audio -no-boot-anim -memory 4096 &
+emulator -avd Bouncer -no-window -no-audio -no-boot-anim -memory 4096 &
 adb wait-for-device && adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell pm grant com.sam.phoneshield android.permission.POST_NOTIFICATIONS
+adb shell pm grant com.sam.bouncer android.permission.POST_NOTIFICATIONS
 # Full role names are required; the short ROLE_* constant names fail:
-adb shell cmd role add-role-holder android.app.role.CALL_SCREENING com.sam.phoneshield
-adb shell cmd role add-role-holder android.app.role.CALL_REDIRECTION com.sam.phoneshield
-adb shell am start -n com.sam.phoneshield/.ui.MainActivity
+adb shell cmd role add-role-holder android.app.role.CALL_SCREENING com.sam.bouncer
+adb shell cmd role add-role-holder android.app.role.CALL_REDIRECTION com.sam.bouncer
+adb shell am start -n com.sam.bouncer/.ui.MainActivity
 ```
 
 Simulating calls and reading state (headless, no vision needed):
@@ -146,8 +146,8 @@ python3 scripts/make_seed.py dump.json  # regenerate from a local copy
 ## Project layout
 
 ```
-app/src/main/java/com/sam/phoneshield/
-  PhoneShieldApp.kt          wiring, channels, first-run seed, meta helpers
+app/src/main/java/com/sam/bouncer/
+  BouncerApp.kt          wiring, channels, first-run seed, meta helpers
   call/ScreenCallService.kt  CallScreeningService: reject or silence
   call/RedirectService.kt    CallRedirectionService: silent forward
   call/Notifier.kt           blocked-call notification + action receiver

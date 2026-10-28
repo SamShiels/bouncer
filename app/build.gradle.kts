@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "com.sam.phoneshield"
+    namespace = "com.sam.bouncer"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.sam.phoneshield"
+        applicationId = "com.sam.bouncer"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

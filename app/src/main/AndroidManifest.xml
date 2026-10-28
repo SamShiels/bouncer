@@ -7,9 +7,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:name=".PhoneShieldApp"
+        android:name=".BouncerApp"
         android:icon="@mipmap/ic_launcher"
-        android:label="Phone Shield"
+        android:label="Bouncer"
         android:allowBackup="false"
         android:supportsRtl="true"
         tools:targetApi="35">
@@ -18,7 +18,7 @@
             android:name=".ui.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.PhoneShield">
+            android:theme="@style/Theme.Bouncer">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
