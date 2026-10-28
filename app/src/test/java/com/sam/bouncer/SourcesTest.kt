@@ -7,7 +7,10 @@ import com.sam.bouncer.data.sources.FetchResult
 import com.sam.bouncer.data.sources.SeedLoader
 import com.sam.bouncer.data.sources.UrlSource
 import kotlinx.coroutines.runBlocking
+import okio.BufferedSource
 import okio.Buffer
+import okio.buffer
+import okio.source
 import java.nio.charset.StandardCharsets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -17,18 +20,26 @@ import okhttp3.RequestBody
 
 class SourcesTest {
 
-    /** Stub fetcher: canned response per URL. */
-    class FakeFetcher(private val responses: Map<String, FetchResult>) : FeedFetcher {
+    /** Stub fetcher: canned response per URL (and per url|method if given). */
+    class FakeFetcher(
+        private val responses: Map<String, FetchResult>,
+        private val methodResponses: Map<String, FetchResult> = emptyMap(),
+    ) : FeedFetcher {
         var lastHeaders: Map<String, String> = emptyMap()
+        var lastMethod = ""
         var calls = 0
-        override fun invoke(url: String, body: RequestBody?, headers: Map<String, String>): FetchResult {
+        override fun invoke(url: String, method: String, body: RequestBody?, headers: Map<String, String>): FetchResult {
             calls++
             lastHeaders = headers
-            return responses[url] ?: FetchResult(false, 404, emptyMap(), Buffer())
+            lastMethod = method
+            return methodResponses["$url|$method"] ?: responses[url] ?: FetchResult(false, 404, emptyMap(), Buffer())
         }
     }
 
-    private fun body(text: String) = Buffer().apply { writeString(text, StandardCharsets.UTF_8) }
+    /** Streams the text like a network body (empty buffer until read),
+     * not a pre-populated Buffer. */
+    private fun body(text: String): BufferedSource =
+        Buffer().apply { writeString(text, StandardCharsets.UTF_8) }.inputStream().source().buffer()
 
     // ---------- CallShield ----------
 
@@ -53,7 +64,19 @@ class SourcesTest {
     }
 
     @Test
+    fun `callshield version falls back to HEAD etag when range is broken`() = runBlocking {
+        val fetcher = FakeFetcher(
+            responses = mapOf(callShieldUrl to FetchResult(false, 403, emptyMap(), Buffer())),
+            methodResponses = mapOf("$callShieldUrl|HEAD" to FetchResult(true, 200, mapOf("ETag" to "\"abc123\""), Buffer())),
+        )
+        assertEquals("abc123", CallShieldSource(fetcher).latestVersion())
+        assertEquals("HEAD", fetcher.lastMethod)
+        assertEquals(2, fetcher.calls)
+    }
+
+    @Test
     fun `callshield streaming parse extracts numbers and filters`() = runBlocking {
+        val pad = "x".repeat(300)
         val json = """
             {
               "version": 55,
@@ -64,12 +87,12 @@ class SourcesTest {
                 {"number": "123", "type": "robocall", "reports": 1},
                 {"number": "+1911", "type": "robocall", "reports": 1},
                 {"number": "", "type": "robocall", "reports": 1},
-                {"number": "+441234567890", "type": "scam", "reports": 3, "extra": {"ignored": true}}
+                {"number": "+441234567890", "type": "scam", "reports": 3, "extra": {"ignored": true, "pad": "$pad"}}
               ]
             }
         """.trimIndent()
         val fetcher = FakeFetcher(mapOf(callShieldUrl to FetchResult(true, 200, emptyMap(), body(json))))
-        val entries = CallShieldSource(fetcher).fetchAll()
+        val entries = CallShieldSource(fetcher).fetchAllWithVersion().entries
         val numbers = entries.map { it.number }.toSet()
         assertEquals(setOf("15551234567", "18887654321", "441234567890"), numbers)
         assertTrue(entries.all { it.origin == "callshield" })
@@ -82,12 +105,22 @@ class SourcesTest {
     fun `callshield fetch failure throws`() = runBlocking {
         val fetcher = FakeFetcher(mapOf(callShieldUrl to FetchResult(false, 500, emptyMap(), Buffer())))
         val failed = try {
-            CallShieldSource(fetcher).fetchAll()
+            CallShieldSource(fetcher).fetchAllWithVersion()
             null
         } catch (e: Exception) {
             e
         }
         assertTrue(failed is java.io.IOException)
+    }
+
+    @Test
+    fun `callshield full fetch recovers version from its own body`() = runBlocking {
+        val json = """{"version": 56, "updated": "2026-10-28", "numbers": [{"number": "+15551234567", "type": "robocall", "reports": 1}]}"""
+        val fetcher = FakeFetcher(mapOf(callShieldUrl to FetchResult(true, 200, emptyMap(), body(json))))
+        val f = CallShieldSource(fetcher).fetchAllWithVersion()
+        assertEquals("56", f.version)
+        assertEquals(listOf("15551234567"), f.entries.map { it.number })
+        assertEquals(1, fetcher.calls) // one request, no second download
     }
 
     // ---------- UrlSource ----------
@@ -113,6 +146,16 @@ class SourcesTest {
     fun `url source version null when unreachable`() = runBlocking {
         val fetcher = FakeFetcher(mapOf("https://dead.example/x" to FetchResult(false, 404, emptyMap(), Buffer())))
         assertNull(UrlSource("custom", "https://dead.example/x", fetcher).latestVersion())
+    }
+
+    @Test
+    fun `url source full fetch reports etag from the same response`() = runBlocking {
+        val fetcher = FakeFetcher(mapOf(
+            "https://example.com/sa-list.txt" to FetchResult(true, 200, mapOf("ETag" to "\"v9\""), body("082 111 2222")),
+        ))
+        val f = UrlSource("custom", "https://example.com/sa-list.txt", fetcher).fetchAllWithVersion()
+        assertEquals("v9", f.version)
+        assertEquals(listOf("0821112222"), f.entries.map { it.number })
     }
 
     @Test

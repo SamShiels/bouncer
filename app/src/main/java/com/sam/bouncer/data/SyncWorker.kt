@@ -37,15 +37,21 @@ class SyncWorker(
         for (s in sources) {
             try {
                 val remote = s.latestVersion()
+                if (remote == null) Log.w(TAG, "${s.id}: no version info from feed; will fetch full snapshot")
                 val local = app.metaString(BouncerDatabase.sourceVersionKey(s.id))
-                if (remote != null && remote == local) continue
-                val entries = s.fetchAll()
-                app.store.feedSynced(s.id, entries)
-                app.setMeta(BouncerDatabase.sourceVersionKey(s.id), remote ?: "fetched")
+                if (remote != null && remote == local) {
+                    app.clearMeta(BouncerDatabase.sourceErrorKey(s.id))
+                    continue
+                }
+                val f = s.fetchAllWithVersion()
+                app.store.feedSynced(s.id, f.entries)
+                app.setMeta(BouncerDatabase.sourceVersionKey(s.id), f.version ?: remote ?: "fetched")
+                app.clearMeta(BouncerDatabase.sourceErrorKey(s.id))
                 changed = true
             } catch (e: Exception) {
                 failures++
                 Log.w(TAG, "${s.id}: sync failed: ${e.message}")
+                app.setMeta(BouncerDatabase.sourceErrorKey(s.id), e.message ?: e::class.java.simpleName)
             }
         }
 

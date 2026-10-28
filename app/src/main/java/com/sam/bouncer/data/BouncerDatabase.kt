@@ -20,5 +20,6 @@ abstract class BouncerDatabase : RoomDatabase() {
         val META_SEED_LOADED = "seed_loaded"
         val META_LAST_SYNC = "last_sync"
         fun sourceVersionKey(id: String) = "src_version_$id"
+        fun sourceErrorKey(id: String) = "src_err_$id"
     }
 }

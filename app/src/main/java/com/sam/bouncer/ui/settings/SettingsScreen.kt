@@ -43,7 +43,8 @@ import kotlinx.coroutines.launch
  * Every knob, grouped:
  *  Call handling — reject vs silence, silent forward + voicemail number
  *  Rules — SA premium-rate prefix rule
- *  Data & updates — feeds, sync cadence, network constraint
+ *  Data & updates — sync cadence, network constraint (the lists themselves
+ *  live on the Feeds tab)
  *  About — attribution and the South African data situation
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,7 +54,6 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
     val scope = rememberCoroutineScope()
     val roles = app.roles
     val redirection by roles.redirectionHeld
-    var url by remember(settings.customUrl) { mutableStateOf(settings.customUrl) }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -176,64 +176,12 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
 
         item {
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("CallShield community DB", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "51k+ reported spam numbers (mostly US). Free, MIT-licensed, bundled offline.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Switch(
-                            checked = settings.callShieldEnabled,
-                            onCheckedChange = { v ->
-                                scope.launch {
-                                    app.settings.update { it.copy(callShieldEnabled = v) }
-                                    app.syncNow()
-                                }
-                            },
-                        )
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Custom feed (SA community list)", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "Any URL serving a text list (one number per line) or JSON array. " +
-                                    "List numbers as +27… for best coverage.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Switch(
-                            checked = settings.customEnabled,
-                            onCheckedChange = { v ->
-                                scope.launch {
-                                    app.settings.update { it.copy(customEnabled = v, customUrl = url) }
-                                    app.syncNow()
-                                }
-                            },
-                        )
-                    }
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = {
-                            url = it
-                            scope.launch {
-                                app.settings.update { it.copy(customUrl = url) }
-                            }
-                        },
-                        label = { Text("Feed URL (https://…)") },
-                        singleLine = true,
-                        enabled = settings.customEnabled,
-                        modifier = Modifier.fillMaxWidth(),
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Block lists", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "The built-in CallShield database, the bundled South African community " +
+                            "list, and any feeds you add are managed on the Feeds tab.",
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
@@ -337,11 +285,14 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        "Data: CallShield community database (MIT license, US-centric — very few " +
-                            "South African numbers) plus the premium-rate prefix rule above. " +
-                            "No comprehensive public South African spam database exists, so the " +
-                            "personal block list and the custom feed slot are first-class features, " +
-                            "not afterthoughts.",
+                        "Data: the CallShield community database (MIT license, US-centric), a " +
+                            "bundled South African community list (community reports from " +
+                            "whocallsme.co.za, petsplace.co.za and checkjobscam.co.za, snapshotted " +
+                            "at build time) plus the premium-rate prefix rule above. No " +
+                            "comprehensive public South African spam database exists — add your " +
+                            "own feed on the Feeds tab if you find one. Feed numbers are community " +
+                            "reports, not verdicts: if one is wrong, “Permit 24 h” lets them call " +
+                            "back.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

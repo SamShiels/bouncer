@@ -273,15 +273,15 @@ class SpamStoreTest {
 
     @Test
     fun `feedSynced replaces only its own origin`() {
-        val (store, _, db) = fixture(feed = listOf(SpamEntry("15551234567", "spam", 1, "callshield")))
-        db.spamDao.entries += SpamEntry("27119999999", "spam", 1, "custom")
+        val (store, _, db) = fixture(feed = listOf(SpamEntry("15551234567", "spam", 1, SpamEntry.ORIGIN_CALLSHIELD)))
+        db.spamDao.entries += SpamEntry("27119999999", "spam", 1, SpamEntry.ORIGIN_SA)
         runBlocking {
-            store.feedSynced("custom", listOf(SpamEntry("27118888888")))
+            store.feedSynced(SpamEntry.ORIGIN_SA, listOf(SpamEntry("27118888888")))
         }
-        // custom feed replaced (new number only), callshield untouched
-        assertFalse(db.spamDao.entries.any { it.number == "27119999999" && it.origin == "custom" })
-        assertTrue(db.spamDao.entries.any { it.number == "27118888888" && it.origin == "custom" })
-        assertTrue(db.spamDao.entries.any { it.number == "15551234567" && it.origin == "callshield" })
+        // SA snapshot replaced (new number only), callshield untouched
+        assertFalse(db.spamDao.entries.any { it.number == "27119999999" && it.origin == SpamEntry.ORIGIN_SA })
+        assertTrue(db.spamDao.entries.any { it.number == "27118888888" && it.origin == SpamEntry.ORIGIN_SA })
+        assertTrue(db.spamDao.entries.any { it.number == "15551234567" && it.origin == SpamEntry.ORIGIN_CALLSHIELD })
         // in-memory store reflects the swap
         assertTrue(store.verdict("tel:+27118888888", "ZA").blocked)
     }

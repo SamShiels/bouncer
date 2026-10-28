@@ -12,6 +12,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -32,6 +33,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.sam.bouncer.BouncerApp
 import com.sam.bouncer.ui.blocklist.BlocklistScreen
+import com.sam.bouncer.ui.feeds.FeedsScreen
 import com.sam.bouncer.ui.home.HomeScreen
 import com.sam.bouncer.ui.log.BlockedLogScreen
 import com.sam.bouncer.ui.onboarding.OnboardingScreen
@@ -80,6 +82,7 @@ private data class NavItem(val route: String, val label: String, val icon: Image
 private val items = listOf(
     NavItem("home", "Home", Icons.Filled.Home),
     NavItem("blocklist", "Block list", Icons.Filled.List),
+    NavItem("feeds", "Feeds", Icons.Filled.Dns),
     NavItem("log", "Blocked", Icons.Filled.NotificationsActive),
     NavItem("settings", "Settings", Icons.Filled.Settings),
 )
@@ -117,6 +120,7 @@ fun AppNav(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         ) {
             composable("home") { HomeScreen(app, launcher) }
             composable("blocklist") { BlocklistScreen(app) }
+            composable("feeds") { FeedsScreen(app) }
             composable("log") { BlockedLogScreen(app) }
             composable("settings") { SettingsScreen(app, launcher) }
         }

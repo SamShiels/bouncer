@@ -38,6 +38,24 @@ class SpamStore(
     @Volatile private var loaded = false
 
     /**
+     * Origins whose rows participate in verdicts right now. Disabling a
+     * list keeps its rows in the DB (re-enabling is instant and works
+     * offline) but removes it from the in-memory sets.
+     */
+    private fun activeOrigins(): Set<String> {
+        val s = settings.current
+        val o = LinkedHashSet<String>()
+        if (s.callShieldEnabled) o += SpamEntry.ORIGIN_CALLSHIELD
+        if (s.saEnabled) o += SpamEntry.ORIGIN_SA
+        for (f in s.feeds) if (f.enabled) o += f.id
+        return o
+    }
+
+    /** Feed rows from active origins only. */
+    private fun activeFeedNumbers(rows: List<SpamEntry>): Set<String> =
+        rows.filter { it.origin in activeOrigins() }.map { it.number }.toHashSet()
+
+    /**
      * Indexing forms for a stored number: itself plus, for a 10-digit
      * national number with a leading 0, the South African international
      * form ("011…" → "2711…").
@@ -56,9 +74,9 @@ class SpamStore(
      */
     fun ensureLoaded() {
         if (loaded) return
-        synchronized(this) {
+            synchronized(this) {
             if (loaded) return
-            feed = db.spamDao().allSync().map { it.number }.toHashSet()
+            feed = activeFeedNumbers(db.spamDao().allSync())
             user = db.userBlockDao().allSync().flatMap { indexForms(it.number) }.toHashSet()
             val now = System.currentTimeMillis()
             val t = mutableMapOf<String, Long>()
@@ -73,7 +91,7 @@ class SpamStore(
 
     /** Background rebuild; also called after every mutation. */
     suspend fun rebuild() {
-        val f = db.spamDao().all().map { it.number }.toHashSet()
+        val f = activeFeedNumbers(db.spamDao().all())
         val u = db.userBlockDao().all().flatMap { indexForms(it.number) }.toHashSet()
         val now = System.currentTimeMillis()
         db.tempAllowDao().purge(now)
@@ -143,6 +161,6 @@ class SpamStore(
     suspend fun feedSynced(origin: String, entries: List<SpamEntry>) {
         db.spamDao().deleteByOrigin(origin)
         db.spamDao().insertAll(entries.map { it.copy(origin = origin) })
-        feed = db.spamDao().all().map { it.number }.toHashSet()
+        feed = activeFeedNumbers(db.spamDao().all())
     }
 }
