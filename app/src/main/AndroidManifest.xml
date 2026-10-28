@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:name=".PhoneShieldApp"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Phone Shield"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        tools:targetApi="35">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.PhoneShield">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Call screening (Android 11+). User selects the app in
+             Settings > Apps > Call screening. -->
+        <service
+            android:name=".call.ScreenCallService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <!-- Role qualification: the CALL_SCREENING role requires a
+                 component matching this intent-filter (AOSP role definition).
+                 Without it the app never appears in the role picker. -->
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.telecom.CALL_SCREENING"
+                android:value="true" />
+        </service>
+
+        <!-- Call redirection (Android 7+): silent forward of blocked calls.
+             User selects the app in Settings > Apps > Call redirection and
+             provides the target number (their voicemail). -->
+        <service
+            android:name=".call.RedirectService"
+            android:exported="true"
+            android:permission="android.permission.BIND_CALL_REDIRECTION_SERVICE">
+            <!-- Role qualification: the CALL_REDIRECTION role requires a
+                 component matching this intent-filter (AOSP role definition).
+                 Without it the app never appears in the role picker. -->
+            <intent-filter>
+                <action android:name="android.telecom.CallRedirectionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.telecom.CALL_REDIRECTION"
+                android:value="true" />
+        </service>
+
+        <receiver
+            android:name=".call.BlockActionReceiver"
+            android:exported="false" />
+    </application>
+</manifest>
