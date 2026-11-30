@@ -12,12 +12,13 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -79,12 +80,13 @@ fun Root(app: BouncerApp) {
 
 private data class NavItem(val route: String, val label: String, val icon: ImageVector)
 
+// The book's sections: cover, directory, sources, ledger, colophon.
 private val items = listOf(
-    NavItem("home", "Home", Icons.Filled.Home),
-    NavItem("blocklist", "Block list", Icons.Filled.List),
-    NavItem("feeds", "Feeds", Icons.Filled.Dns),
-    NavItem("log", "Blocked", Icons.Filled.NotificationsActive),
-    NavItem("settings", "Settings", Icons.Filled.Settings),
+    NavItem("home", "Cover", Icons.Filled.MenuBook),
+    NavItem("blocklist", "Directory", Icons.Filled.Contacts),
+    NavItem("feeds", "Sources", Icons.Filled.RssFeed),
+    NavItem("log", "Ledger", Icons.Filled.ReceiptLong),
+    NavItem("settings", "Colophon", Icons.Filled.Settings),
 )
 
 @Composable
@@ -107,7 +109,12 @@ fun AppNav(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                             }
                         },
                         icon = { Icon(item.icon, contentDescription = item.label) },
-                        label = { Text(item.label) },
+                        label = {
+                            Text(
+                                item.label,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        },
                     )
                 }
             }

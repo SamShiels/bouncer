@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,15 +37,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.sam.bouncer.BouncerApp
 import com.sam.bouncer.data.AppSettings
+import com.sam.bouncer.ui.PageTitle
+import com.sam.bouncer.ui.PaperCard
+import com.sam.bouncer.ui.SectionHeader
+import com.sam.bouncer.ui.Stamp
+import com.sam.bouncer.ui.StampTone
 import kotlinx.coroutines.launch
 
 /**
- * Every knob, grouped:
- *  Call handling — reject vs silence, silent forward + voicemail number
- *  Rules — SA premium-rate prefix rule
- *  Data & updates — sync cadence, network constraint (the lists themselves
- *  live on the Feeds tab)
- *  About — attribution and the South African data situation
+ * The Colophon: every knob, grouped — call handling, rules, data and
+ * updates, and the attribution the book deserves.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,11 +60,15 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            PageTitle("Colophon", Modifier.padding(top = 16.dp))
+        }
+
         item { SectionHeader("Call handling") }
 
         item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PaperCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("When a number is blocked", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionChoice(
@@ -99,8 +104,8 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         }
 
         item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PaperCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -147,9 +152,9 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         item { SectionHeader("Rules") }
 
         item {
-            Card(Modifier.fillMaxWidth()) {
+            PaperCard(Modifier.fillMaxWidth()) {
                 Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    Modifier.fillMaxWidth().padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -175,12 +180,12 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         item { SectionHeader("Data & updates") }
 
         item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            PaperCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Block lists", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         "The built-in CallShield database, the bundled South African community " +
-                            "list, and any feeds you add are managed on the Feeds tab.",
+                            "list, and any feeds you add are managed on the Sources tab.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -188,8 +193,8 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         }
 
         item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PaperCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -271,9 +276,9 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         item { SectionHeader("About") }
 
         item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Bouncer", style = MaterialTheme.typography.titleMedium)
+            PaperCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("This book", style = MaterialTheme.typography.titleLarge)
                     Text(
                         "How blocking works: a layered check on every incoming or outgoing call — " +
                             "emergency numbers always pass, then your block list, then your 24 h permits, " +
@@ -290,27 +295,22 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                             "whocallsme.co.za, petsplace.co.za and checkjobscam.co.za, snapshotted " +
                             "at build time) plus the premium-rate prefix rule above. No " +
                             "comprehensive public South African spam database exists — add your " +
-                            "own feed on the Feeds tab if you find one. Feed numbers are community " +
+                            "own feed on the Sources tab if you find one. Feed numbers are community " +
                             "reports, not verdicts: if one is wrong, “Permit 24 h” lets them call " +
                             "back.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Stamp("No cloud", tone = StampTone.Red, doubleFrame = false, rotation = 0f)
+                        Stamp("No account", tone = StampTone.Red, doubleFrame = false, rotation = 0f)
+                        Stamp("No analytics", tone = StampTone.Red, doubleFrame = false, rotation = 0f)
+                    }
                 }
             }
         }
 
         item { Spacer(Modifier.height(8.dp)) }
     }
-}
-
-@Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
-    )
 }
 
 @Composable

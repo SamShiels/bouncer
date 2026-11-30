@@ -2,7 +2,9 @@ package com.sam.bouncer.ui.onboarding
 
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,28 +12,40 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.sam.bouncer.ui.DoubleRule
+import com.sam.bouncer.ui.PaperCard
 import com.sam.bouncer.ui.RoleState
+import com.sam.bouncer.ui.Stamp
+import com.sam.bouncer.ui.StampTone
 import kotlinx.coroutines.launch
 
 /**
- * Three steps: what the app does → grant the telecom roles → done.
- * Roles can be granted or skipped; the app degrades gracefully and the
- * same requests are available in Settings later.
+ * The title page: what the book is, the keys it needs, and whether it's
+ * protecting. Three pages, like the endpapers of a directory.
+ *
+ * Must be a Scaffold (same as AppNav): it provides the color-scheme
+ * background and LocalContentColor. Without it, text falls back to
+ * LocalContentColor's default (black) on a solid window background and
+ * the whole screen reads as blank.
  */
 @Composable
 fun OnboardingScreen(
@@ -51,66 +65,98 @@ fun OnboardingScreen(
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
-            when (page) {
-                0 -> OnboardStep(
-                    title = "Stop spam calls",
-                    body = "Bouncer blocks spam and scam calls on your " +
-                        "phone. It keeps a block list on the device, checks " +
-                        "every incoming call against it, and works offline.\n\n" +
-                        "No account, no cloud, no analytics.",
-                )
-                1 -> OnboardRoles(roles, requestRole)
-                2 -> OnboardDone(roles, onFinished)
-            }
-        }
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (pagerState.currentPage > 0) {
-                OutlinedButton(onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } }) {
-                    Text("Back")
+    Scaffold { innerPadding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
+                when (page) {
+                    0 -> TitlePage()
+                    1 -> KeysPage(roles, requestRole)
+                    2 -> DonePage(roles, onFinished)
                 }
             }
-            Spacer(Modifier.weight(1f))
-            when (pagerState.currentPage) {
-                0 -> Button(onClick = { scope.launch { pagerState.animateScrollToPage(1) } }) { Text("Continue") }
-                1 -> Button(onClick = { scope.launch { pagerState.animateScrollToPage(2) } }) { Text("Continue") }
+
+            // Page dots, like the corner of a book page.
+            Row(
+                Modifier.padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(3) { i ->
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .background(
+                                if (i == pagerState.currentPage) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                    )
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (pagerState.currentPage > 0) {
+                    OutlinedButton(onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } }) {
+                        Text("Back")
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                when (pagerState.currentPage) {
+                    0 -> Button(onClick = { scope.launch { pagerState.animateScrollToPage(1) } }) { Text("Continue") }
+                    1 -> Button(onClick = { scope.launch { pagerState.animateScrollToPage(2) } }) { Text("Continue") }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun OnboardStep(title: String, body: String) {
+private fun TitlePage() {
     Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
+        Modifier.fillMaxWidth().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
+        Text("Bouncer", style = MaterialTheme.typography.displaySmall)
+        Spacer(Modifier.height(8.dp))
+        DoubleRule(Modifier.width(110.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "The phonebook for people who can't call you.",
+            style = MaterialTheme.typography.titleMedium
+                .copy(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(16.dp))
-        Text(body, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        Text(
+            "Bouncer blocks spam and scam calls on your " +
+                "phone. It keeps a block list on the device, checks " +
+                "every incoming call against it, and works offline.\n\n" +
+                "No account, no cloud, no analytics.",
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
 @Composable
-private fun OnboardRoles(roles: RoleState, requestRole: ActivityResultLauncher<Intent>) {
+private fun KeysPage(roles: RoleState, requestRole: ActivityResultLauncher<Intent>) {
     Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
+        Modifier.fillMaxWidth().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Text("Give Bouncer the keys", style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
+        DoubleRule(Modifier.width(72.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
             "Android lets one app screen calls and one app redirect them. " +
                 "Bouncer asks for both. You can change this in system " +
@@ -118,25 +164,28 @@ private fun OnboardRoles(roles: RoleState, requestRole: ActivityResultLauncher<I
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(24.dp))
-        RoleRow(
-            label = "Call screening",
-            sub = "Rejects or labels spam calls (Android 11+)",
-            granted = roles.screeningHeld.value,
-            unavailable = !roles.screeningAvailable.value,
-            onRequest = {
-                val intent = roles.requestScreening()
-                if (intent != null) requestRole.launch(intent)
-            },
-        )
-        Spacer(Modifier.height(12.dp))
-        RoleRow(
-            label = "Call redirection",
-            sub = "Silently forwards blocked calls to your voicemail",
-            granted = roles.redirectionHeld.value,
-            unavailable = false,
-            onRequest = { requestRole.launch(roles.requestRedirection()) },
-        )
+        Spacer(Modifier.height(20.dp))
+        PaperCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 14.dp)) {
+                RoleRow(
+                    label = "Call screening",
+                    sub = "Rejects or labels spam calls (Android 11+)",
+                    granted = roles.screeningHeld.value,
+                    unavailable = !roles.screeningAvailable.value,
+                    onRequest = {
+                        val intent = roles.requestScreening()
+                        if (intent != null) requestRole.launch(intent)
+                    },
+                )
+                RoleRow(
+                    label = "Call redirection",
+                    sub = "Silently forwards blocked calls to your voicemail",
+                    granted = roles.redirectionHeld.value,
+                    unavailable = false,
+                    onRequest = { requestRole.launch(roles.requestRedirection()) },
+                )
+            }
+        }
     }
 }
 
@@ -148,14 +197,22 @@ private fun RoleRow(
     unavailable: Boolean,
     onRequest: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.titleMedium)
             val subText = if (unavailable) "Not available on this Android version" else sub
-            Text(subText, style = MaterialTheme.typography.bodySmall)
+            Text(
+                subText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        Spacer(Modifier.width(12.dp))
         if (granted) {
-            Text("Granted", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Stamp("Granted", tone = StampTone.Green, doubleFrame = false, rotation = 0f)
         } else if (!unavailable) {
             OutlinedButton(onClick = onRequest) { Text("Grant") }
         }
@@ -163,17 +220,22 @@ private fun RoleRow(
 }
 
 @Composable
-private fun OnboardDone(roles: RoleState, onFinished: () -> Unit) {
+private fun DonePage(roles: RoleState, onFinished: () -> Unit) {
     val screening = if (roles.screeningHeld.value) "active" else "not active"
     val redirection = if (roles.redirectionHeld.value) "active" else "not active"
     Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
+        Modifier.fillMaxWidth().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Text("You're set up", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(6.dp))
+        DoubleRule(Modifier.width(72.dp))
+        Spacer(Modifier.height(16.dp))
+        Stamp(
+            text = if (roles.anyProtectionActive) "Protected" else "Unprotected",
+            tone = if (roles.anyProtectionActive) StampTone.Green else StampTone.Red,
+        )
         Spacer(Modifier.height(16.dp))
         Text(
             "Call screening: $screening\nCall redirection: $redirection\n\n" +

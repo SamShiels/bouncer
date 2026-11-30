@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Card
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,23 +25,44 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.sam.bouncer.BouncerApp
 import com.sam.bouncer.data.BlockedCall
-import com.sam.bouncer.data.NumberNormalizer
 import com.sam.bouncer.data.BouncerDatabase
+import com.sam.bouncer.data.NumberNormalizer
+import com.sam.bouncer.data.sources.SpamSource
 import com.sam.bouncer.data.SyncWorker
 import com.sam.bouncer.ui.AddNumberDialog
+import com.sam.bouncer.ui.DoubleRule
+import com.sam.bouncer.ui.DottedLeader
+import com.sam.bouncer.ui.MonoText
+import com.sam.bouncer.ui.PaperCard
+import com.sam.bouncer.ui.SectionHeader
+import com.sam.bouncer.ui.Stamp
+import com.sam.bouncer.ui.StampTone
+import kotlinx.coroutines.flow.map
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.flow.map
 
-private data class SourceRow(val id: String, val name: String, val version: String?, val count: Int)
+/** A source row for the home "Directories" card. */
+private data class SourceRow(
+    val id: String,
+    val name: String,
+    val version: String?,
+    val count: Int,
+)
 
-private data class HomeData(val sources: List<SourceRow>, val lastSync: Long?, val recent: List<BlockedCall>)
+private data class HomeData(
+    val sources: List<SourceRow>,
+    val lastSync: Long?,
+    val recent: List<BlockedCall>,
+)
 
 private suspend fun loadHomeData(app: BouncerApp): HomeData {
     val rows = app.activeSources().map { s ->
@@ -59,6 +80,10 @@ private suspend fun loadHomeData(app: BouncerApp): HomeData {
 
 private val timeFmt = SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault())
 
+/**
+ * The cover page: the book's title, whether protection is active, and a
+ * glance at what the directories hold.
+ */
 @Composable
 fun HomeScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
     val settings by app.settings.state.collectAsState()
@@ -81,14 +106,41 @@ fun HomeScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
             }
     }
 
+    val active = screening || (redirection && settings.silentForward)
+
     LazyColumn(
         Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Protection", style = MaterialTheme.typography.titleMedium)
+            // Title of the book, like the cover of a phone directory.
+            Column(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Bouncer", style = MaterialTheme.typography.displaySmall)
+                Spacer(Modifier.height(8.dp))
+                DoubleRule(Modifier.width(120.dp))
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "The phonebook for people who can't call you.",
+                    style = MaterialTheme.typography.titleMedium
+                        .copy(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(14.dp))
+                Stamp(
+                    text = if (active) "Protected" else "Unprotected",
+                    tone = if (active) StampTone.Green else StampTone.Red,
+                )
+            }
+        }
+
+        item {
+            PaperCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader("Protection")
                     val status = when {
                         screening -> "Active — calls are screened and blocked or silenced"
                         redirection && settings.silentForward ->
@@ -119,31 +171,31 @@ fun HomeScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         }
 
         item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Spam database", style = MaterialTheme.typography.titleMedium)
+            PaperCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader("Directories")
                     val d = data
                     if (d == null) {
                         Text("Loading…", style = MaterialTheme.typography.bodyMedium)
                     } else {
                         d.sources.forEach { s ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(s.name, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    "${if (s.version != null) "v${s.version} · " else ""}${s.count} numbers",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
+                            DottedLeader(
+                                label = s.name,
+                                value = "${if (s.version != null) "v${s.version} · " else ""}${s.count} numbers",
+                            )
                         }
                         if (d.lastSync != null) {
-                            Text(
-                                "Last updated ${timeFmt.format(Date(d.lastSync))}",
-                                style = MaterialTheme.typography.bodySmall,
+                            MonoText(
+                                "last update ${timeFmt.format(Date(d.lastSync))}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
                             )
                         }
                         TextButton(
                             enabled = !syncing,
                             onClick = { app.syncNow() },
+                            modifier = Modifier.padding(top = 4.dp),
                         ) { Text(if (syncing) "Checking…" else "Check for updates") }
                     }
                 }
@@ -151,19 +203,21 @@ fun HomeScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         }
 
         item {
-            Card(Modifier.fillMaxWidth()) {
+            PaperCard(Modifier.fillMaxWidth()) {
                 Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    Modifier.fillMaxWidth().padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column {
-                        Text("Personal block list", style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.weight(1f)) {
+                        Text("Your directory", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             "Numbers you block yourself. They beat everything — even the database.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
                     Button(onClick = { addOpen = true }) { Text("Add number") }
                 }
             }
@@ -171,16 +225,32 @@ fun HomeScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
 
         item {
             val recent = data?.recent.orEmpty()
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Recently blocked", style = MaterialTheme.typography.titleMedium)
+            PaperCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader("Recent entries")
                     if (recent.isEmpty()) {
-                        Text("Nothing blocked yet.", style = MaterialTheme.typography.bodySmall)
+                        Text("Nothing in the ledger yet.", style = MaterialTheme.typography.bodySmall)
                     }
                     recent.forEach { c ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(NumberNormalizer.display(c.number, Locale.getDefault().country))
-                            Text(c.reason, style = MaterialTheme.typography.bodySmall)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                MonoText(
+                                    NumberNormalizer.display(c.number, Locale.getDefault().country),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    c.reason,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Stamp(
+                                "Blocked",
+                                tone = StampTone.Red,
+                                doubleFrame = false,
+                                rotation = 0f,
+                            )
                         }
                     }
                 }

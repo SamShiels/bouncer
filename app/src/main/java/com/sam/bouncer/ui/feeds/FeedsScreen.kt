@@ -14,7 +14,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,10 +41,14 @@ import com.sam.bouncer.BouncerApp
 import com.sam.bouncer.data.BouncerDatabase
 import com.sam.bouncer.data.SpamEntry
 import com.sam.bouncer.data.SyncWorker
+import com.sam.bouncer.ui.DottedLeader
+import com.sam.bouncer.ui.MonoText
+import com.sam.bouncer.ui.PaperCard
+import com.sam.bouncer.ui.SectionHeader
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** One row on the feeds screen (built-in lists and user feeds alike). */
+/** One row on the Sources page (built-in lists and user feeds alike). */
 private data class FeedRow(
     val id: String,
     val name: String,
@@ -100,10 +103,10 @@ private suspend fun loadFeedRows(app: BouncerApp): List<FeedRow> {
 }
 
 /**
- * All block lists in one place: the two built-in lists plus any user-added
- * URL feeds. Toggling a list off stops it blocking immediately but keeps
- * its numbers stored (re-enabling is instant and works offline); removing
- * a feed deletes its numbers.
+ * Sources: all the lists the book is printed from — the two built-in
+ * lists plus any user-added URL feeds. Toggling a list off stops it
+ * blocking immediately but keeps its numbers stored (re-enabling is
+ * instant and works offline); removing a feed deletes its numbers.
  */
 @Composable
 fun FeedsScreen(app: BouncerApp) {
@@ -133,9 +136,9 @@ fun FeedsScreen(app: BouncerApp) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Spam feeds", style = MaterialTheme.typography.titleMedium)
+            PaperCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader("Sources")
                     Text(
                         "Lists that block calls. Switching a list off keeps its numbers stored, " +
                             "so switching it back on works instantly, offline. Removing a feed " +
@@ -153,24 +156,28 @@ fun FeedsScreen(app: BouncerApp) {
 
         (rows ?: emptyList()).forEach { row ->
             item {
-                Card(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(row.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(row.subtitle, style = MaterialTheme.typography.bodySmall)
+                PaperCard(Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(row.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                row.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             if (row.url != null) {
-                                Text(
+                                MonoText(
                                     row.url,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                 )
                             }
-                            Text(
-                                "${row.count} numbers" +
+                            DottedLeader(
+                                label = "Entries on file",
+                                value = "${row.count}" +
                                     (if (row.version != null) " · v${row.version}" else "") +
                                     (if (!row.enabled) " · off" else ""),
-                                style = MaterialTheme.typography.bodySmall,
                             )
                             if (row.error != null) {
                                 Text(
@@ -207,7 +214,7 @@ fun FeedsScreen(app: BouncerApp) {
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Spacer(Modifier.height(4.dp))
-                Text("Add feed")
+                Text("Add a source")
             }
         }
 
@@ -220,7 +227,7 @@ fun FeedsScreen(app: BouncerApp) {
     confirmRemove?.let { row ->
         AlertDialog(
             onDismissRequest = { confirmRemove = null },
-            title = { Text("Remove feed?") },
+            title = { Text("Remove source?", style = MaterialTheme.typography.headlineSmall) },
             text = {
                 Text(
                     "Remove “${row.name}”? This deletes the feed and its ${row.count} numbers. " +
@@ -251,7 +258,7 @@ private fun AddFeedDialog(app: BouncerApp, onDismiss: () -> Unit, onAdded: () ->
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add feed") },
+        title = { Text("Add a source", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -265,6 +272,7 @@ private fun AddFeedDialog(app: BouncerApp, onDismiss: () -> Unit, onAdded: () ->
                     onValueChange = { url = it; error = null },
                     label = { Text("URL (https://…)") },
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
                     isError = error != null,
                     supportingText = error?.let { e -> { Text(e) } },
                 )

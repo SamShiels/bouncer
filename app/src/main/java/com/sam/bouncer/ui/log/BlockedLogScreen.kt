@@ -1,13 +1,17 @@
 package com.sam.bouncer.ui.log
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.PersonAdd
@@ -33,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import com.sam.bouncer.BouncerApp
 import com.sam.bouncer.data.BlockedCall
 import com.sam.bouncer.data.NumberNormalizer
+import com.sam.bouncer.ui.DotLeader
+import com.sam.bouncer.ui.MonoText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -41,7 +47,8 @@ import kotlinx.coroutines.launch
 private val timeFmt = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
 
 /**
- * Every call the app blocked or silenced, most recent first.
+ * The Ledger: every call the app blocked or silenced, most recent
+ * first, ruled like a book of accounts.
  * Per row:
  *  - "Permit 24 h": the number gets a temporary allow (false-positive fix)
  *  - "Block": the number moves into the permanent personal block list
@@ -60,7 +67,7 @@ fun BlockedLogScreen(app: BouncerApp) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Blocked calls") },
+                title = { Text("Ledger", style = MaterialTheme.typography.headlineSmall) },
                 actions = {
                     if (log.isNotEmpty()) {
                         TextButton(
@@ -82,52 +89,79 @@ fun BlockedLogScreen(app: BouncerApp) {
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("No blocked calls yet", style = MaterialTheme.typography.bodyLarge)
+                Text("The ledger is clean.", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "No blocked calls yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         } else {
             LazyColumn(
                 Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(log.size) { i ->
                     val c = log[i]
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            MonoText(
+                                timeFmt.format(Date(c.ts)),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            DotLeader(Modifier.weight(1f).height(6.dp).padding(horizontal = 8.dp))
+                            MonoText(
                                 NumberNormalizer.display(c.number, Locale.getDefault().country),
                                 style = MaterialTheme.typography.titleMedium,
                             )
-                            Text("${c.reason} · ${timeFmt.format(Date(c.ts))}", style = MaterialTheme.typography.bodySmall)
                         }
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    app.store.tempAllow(c.number, 24 * 3600 * 1000L)
-                                    tick++
-                                }
-                            },
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                Icons.Filled.PersonAdd,
-                                contentDescription = "Permit ${c.number} for 24 hours",
+                            Text(
+                                c.reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
                             )
+                            IconButton(
+                                onClick = {
+                                    scope.launch {
+                                        app.store.tempAllow(c.number, 24 * 3600 * 1000L)
+                                        tick++
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Filled.PersonAdd,
+                                    contentDescription = "Permit ${c.number} for 24 hours",
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    scope.launch {
+                                        app.store.addUserBlock(c.number, "From blocked log")
+                                        tick++
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Filled.Block,
+                                    contentDescription = "Block ${c.number} permanently",
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    app.store.addUserBlock(c.number, "From blocked log")
-                                    tick++
-                                }
-                            },
-                        ) {
-                            Icon(
-                                Icons.Filled.Block,
-                                contentDescription = "Block ${c.number} permanently",
-                            )
-                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .height(1.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant),
+                        )
                     }
                 }
             }
