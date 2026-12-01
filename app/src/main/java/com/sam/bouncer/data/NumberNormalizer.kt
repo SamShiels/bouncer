@@ -195,6 +195,35 @@ object NumberNormalizer {
         }
     }
 
+    /**
+     * Conservative inverse of [international]: returns the international
+     * form only when [digits] provably matches [countryCode]'s national
+     * convention — never the catch-all "prepend the dial code" heuristic,
+     * which would rewrite numbers whose meaning can't be established.
+     * Used to migrate rows stored before country-aware writes; returns
+     * null for anything that is already international or ambiguous.
+     */
+    fun nationalToInternational(digits: String, countryCode: String?): String? {
+        val d = clean(digits)
+        if (d.isEmpty() || d.startsWith("00")) return null
+        val cc = countryCode?.uppercase()?.takeIf { it.length == 2 }?.let { COUNTRY_CODE[it] }
+            ?: return null
+        return when (cc) {
+            "27" -> when {
+                d.length == 10 && d.startsWith("0") -> "27" + d.drop(1)
+                d.length == 9 -> "27" + d
+                else -> null
+            }
+            "1" -> if (d.length == 10) "1" + d else null
+            "44" -> when {
+                d.length in 10..11 && d.startsWith("0") -> "44" + d.drop(1)
+                d.length == 10 && !d.startsWith("0") -> "44" + d
+                else -> null
+            }
+            else -> null
+        }
+    }
+
     /** Drop a leading `tel:`/`sip:` scheme; null in, null out. */
     private fun stripScheme(s: String?): String? {
         if (s.isNullOrEmpty()) return null

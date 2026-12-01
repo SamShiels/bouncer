@@ -137,6 +137,41 @@ class SpamStore(
         return Verdict.PASS
     }
 
+    /**
+     * One-way migration for rows written before country-aware storage:
+     * rewrites user-block and temp-allow rows that match [country]'s
+     * national convention to international form ("0871234567" →
+     * "27871234567"), so every screen shows one consistent form. The
+     * number is the primary key, hence delete-then-insert. Conservative:
+     * a row is touched only when
+     * [NumberNormalizer.nationalToInternational] can prove it is national
+     * form — already-international rows and ambiguous ones are left
+     * alone, so the pass is idempotent. Returns rows rewritten.
+     */
+    suspend fun migrateNumberForms(country: String?): Int {
+        var changed = 0
+        for (b in db.userBlockDao().all()) {
+            val n = NumberNormalizer.clean(b.number)
+            val m = NumberNormalizer.nationalToInternational(n, country)
+            if (m != null && m != n) {
+                db.userBlockDao().delete(n)
+                db.userBlockDao().upsert(b.copy(number = m))
+                changed++
+            }
+        }
+        for (a in db.tempAllowDao().all()) {
+            val n = NumberNormalizer.clean(a.number)
+            val m = NumberNormalizer.nationalToInternational(n, country)
+            if (m != null && m != n) {
+                db.tempAllowDao().delete(n)
+                db.tempAllowDao().upsert(a.copy(number = m))
+                changed++
+            }
+        }
+        if (changed > 0) rebuild()
+        return changed
+    }
+
     // ---- mutations (each persists then refreshes the in-memory copy) ----
 
     /**

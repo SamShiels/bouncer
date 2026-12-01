@@ -41,6 +41,13 @@ and settings keep working, but nothing is actually blocked.
 Incoming handles are normalised to candidate digit forms (`tel:`, `+`,
 `0027…`, SA national `0XX…`, etc.) and matched exactly against each.
 
+Block-list and temporary-allow entries are stored in full international
+form (`+27 87 123 4567` → `27871234567`): the app converts whatever you
+type using the selected country (settings, else SIM, else phone language)
+at save time. Rows stored in national form (`087…`) by earlier versions
+are rewritten to international form on the next start, so the block list,
+notifications and log all show the same number.
+
 ## Data sources
 
 **The honest picture for South Africa (October 2026):** there is no public
@@ -214,6 +221,15 @@ Each step maps to a silent failure mode; run in order:
    invoke the service (or bury it behind their own caller-ID/call-blocking
    settings). Proof is logcat during a *real* call: if `ScreenCall` logs
    nothing while the role is held, the OEM is swallowing the callback.
+5. **Stale build or stale data?** Local ↔ international matching landed in
+   0.2.0. If the installed APK predates it, a national-form entry (`087…`)
+   will not match a call arriving as `+27…`:
+   ```bash
+   adb install -r app/build/outputs/apk/debug/app-debug.apk
+   ```
+   On the next start the app rewrites legacy national-form block-list rows
+   to international form, so the block list, the block notification and the
+   log all show the same number.
 
 ## Regenerating the bundled seeds
 

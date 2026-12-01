@@ -289,6 +289,37 @@ class SpamStoreTest {
     }
 
     @Test
+    fun `migrateNumberForms rewrites legacy national rows to international`() {
+        val (store, _, db) = fixture(user = listOf(UserBlock("0871234567")))
+        runBlocking {
+            assertEquals(1, store.migrateNumberForms("ZA"))
+            assertEquals(setOf("27871234567"), db.userBlockDao.blocks.keys)
+            assertTrue(store.verdict("+27871234567", "ZA").blocked)
+            assertTrue(store.verdict("0871234567", "ZA").blocked)
+        }
+    }
+
+    @Test
+    fun `migrateNumberForms is idempotent and leaves other rows alone`() {
+        val (store, _, db) = fixture(user = listOf(UserBlock("27871234567"), UserBlock("112")))
+        runBlocking {
+            assertEquals(0, store.migrateNumberForms("ZA"))
+            assertEquals(setOf("27871234567", "112"), db.userBlockDao.blocks.keys)
+            assertEquals(0, store.migrateNumberForms("ZA"))
+        }
+    }
+
+    @Test
+    fun `migrateNumberForms rewrites legacy temp allows too`() {
+        val (store, _, db) = fixture()
+        runBlocking {
+            db.tempAllowDao.allows += "0111234567" to TempAllow("0111234567", System.currentTimeMillis() + 3600_000)
+            assertEquals(1, store.migrateNumberForms("ZA"))
+            assertEquals(setOf("27111234567"), db.tempAllowDao.allows.keys)
+        }
+    }
+
+    @Test
     fun `temp allow stored locally also exempts international dialing`() {
         val (store, _, _) = fixture(feed = listOf(SpamEntry("27111234567")))
         runBlocking { store.tempAllow("0111234567", 24 * 3600 * 1000L) }

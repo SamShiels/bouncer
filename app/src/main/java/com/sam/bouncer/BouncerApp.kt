@@ -88,6 +88,7 @@ class BouncerApp : Application() {
             settings.load()
             loadSeedIfFirstRun()
             loadSaSnapshotIfMissing()
+            store.migrateNumberForms(deviceCountry())
             store.rebuild()
             SyncWorker.schedulePeriodic(this@BouncerApp)
             // First run: fetch fresh data right away if a network is available.

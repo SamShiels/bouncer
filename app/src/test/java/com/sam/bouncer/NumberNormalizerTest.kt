@@ -3,6 +3,7 @@ package com.sam.bouncer
 import com.sam.bouncer.data.NumberNormalizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -169,6 +170,29 @@ class NumberNormalizerTest {
     fun `international plus-prefixed passes through with any country selected`() {
         assertEquals("27111234567", NumberNormalizer.international("+27 11 123 4567", "DE"))
         assertEquals("447700900123", NumberNormalizer.international("+44 7700 900123", "ZA"))
+    }
+
+    @Test
+    fun `nationalToInternational maps explicit national forms`() {
+        assertEquals("27871234567", NumberNormalizer.nationalToInternational("0871234567", "ZA"))
+        assertEquals("27825550134", NumberNormalizer.nationalToInternational("825550134", "ZA"))
+        assertEquals("447700900123", NumberNormalizer.nationalToInternational("07700900123", "GB"))
+        assertEquals("447700900123", NumberNormalizer.nationalToInternational("7700900123", "GB"))
+        assertEquals("15551234567", NumberNormalizer.nationalToInternational("5551234567", "US"))
+    }
+
+    @Test
+    fun `nationalToInternational refuses to guess`() {
+        // already international
+        assertNull(NumberNormalizer.nationalToInternational("27871234567", "ZA"))
+        assertNull(NumberNormalizer.nationalToInternational("447700900123", "GB"))
+        // not a national form of that country
+        assertNull(NumberNormalizer.nationalToInternational("112", "ZA"))
+        assertNull(NumberNormalizer.nationalToInternational("07700900123", "ZA"))
+        assertNull(NumberNormalizer.nationalToInternational("55512345678", "GB"))
+        // unknown or missing country
+        assertNull(NumberNormalizer.nationalToInternational("0871234567", null))
+        assertNull(NumberNormalizer.nationalToInternational("0871234567", "XX"))
     }
 
     @Test
