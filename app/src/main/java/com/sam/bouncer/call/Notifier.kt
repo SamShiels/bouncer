@@ -23,7 +23,7 @@ object Notifier {
 
     fun notifyBlocked(ctx: Context, digits: String, reason: String) {
         val nmgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        val display = NumberNormalizer.display(digits, Locale.getDefault().country)
+        val display = NumberNormalizer.display(digits, BouncerApp.get().deviceCountry())
 
         val n = NotificationCompat.Builder(ctx, BouncerApp.CH_BLOCK)
             .setSmallIcon(R.drawable.ic_shield)
@@ -71,9 +71,9 @@ class BlockActionReceiver : BroadcastReceiver() {
 
         when (intent.action) {
             Notifier.ACTION_PERMIT ->
-                app.scope.launch { app.store.tempAllow(digits, 24 * 3600 * 1000L) }
+                app.scope.launch { app.store.tempAllow(digits, 24 * 3600 * 1000L, app.deviceCountry()) }
             Notifier.ACTION_BLOCK ->
-                app.scope.launch { app.store.addUserBlock(digits, "Blocked from call notification") }
+                app.scope.launch { app.store.addUserBlock(digits, "Blocked from call notification", app.deviceCountry()) }
             Notifier.ACTION_OPEN ->
                 ctx.startActivity(
                     Intent(ctx, com.sam.bouncer.ui.MainActivity::class.java)

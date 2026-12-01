@@ -23,7 +23,7 @@ object NumberNormalizer {
      */
     val EMERGENCY = setOf("112", "911", "999", "10111", "10128", "10177", "10133", "10122")
 
-    private val COUNTRY_CODE = mapOf(
+    val COUNTRY_CODE = mapOf(
         "ZA" to "27",
         "US" to "1",
         "CA" to "1",
@@ -43,7 +43,35 @@ object NumberNormalizer {
         "MZ" to "258",
     )
 
-    /** Digits only; strips `tel:`/`sip:` schemes, '+', spaces, dashes. */
+    private val COUNTRY_NAMES = mapOf(
+        "ZA" to "South Africa",
+        "US" to "United States",
+        "CA" to "Canada",
+        "GB" to "United Kingdom",
+        "DE" to "Germany",
+        "FR" to "France",
+        "IN" to "India",
+        "AU" to "Australia",
+        "BR" to "Brazil",
+        "NG" to "Nigeria",
+        "KE" to "Kenya",
+        "GH" to "Ghana",
+        "TZ" to "Tanzania",
+        "ZW" to "Zimbabwe",
+        "NA" to "Namibia",
+        "BW" to "Botswana",
+        "MZ" to "Mozambique",
+    )
+
+    /** ISO code to dial code, for pickers (ZA first, as in [COUNTRY_CODE]). */
+    val COUNTRIES: List<Pair<String, String>>
+        get() = COUNTRY_CODE.entries.map { (iso, cc) -> iso to cc }
+
+    /** "ZA" to "South Africa"; unknown codes are shown upper-cased. */
+    fun nameOf(iso: String?): String =
+        COUNTRY_NAMES[iso?.trim()?.uppercase().orEmpty()] ?: iso.orEmpty().uppercase()
+
+    /** Digits only; strips `tel:`/`sip:` schemes, '+', spaces, dashes, parens. */
     fun clean(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
         var s = raw.trim()
@@ -62,13 +90,24 @@ object NumberNormalizer {
     }
 
     /**
-     * Candidate digit strings for [handle], given the device's SIM [deviceCountry]
-     * (ISO country, e.g. "ZA") if known. Always includes the raw digits so an
+     * Candidate digit strings for [handle], given the device's [deviceCountry]
+     * (ISO country, e.g. "ZA") if known.
+     *
+     * Handles arrive in whatever form the network presents them — bare
+     * numbers or URIs ("tel:+27 82 555 0134", "tel:082 555 0134",
+     * "sip:0825550134"), with or without spaces and dashes. The scheme is
+     * stripped before deciding whether the number is international, and
+     * only digits matter afterwards. Always includes the raw digits so an
      * already-international number matches itself.
+     *
+     * A national number (no leading '+' or '00') can only be expanded to
+     * international form when [deviceCountry] is known — the same digit
+     * string is a different number in different countries, so guessing is
+     * not an option.
      */
     fun candidates(handle: String?, deviceCountry: String?): Set<String> {
-        val raw = handle?.trim() ?: return emptySet()
-        val plus = raw.startsWith("+")
+        val raw = stripScheme(handle?.trim()) ?: return emptySet()
+        val plus = raw.trimStart().startsWith("+")
         val d = clean(raw)
         if (d.isEmpty()) return emptySet()
 
@@ -97,12 +136,73 @@ object NumberNormalizer {
                 if (d.length == 10) out.add("1" + d)
             }
             "44" -> {
-                // UK domestic 07...
-                if (d.length == 10 && d.startsWith("0")) out.add("44" + d.drop(1))
+                // UK domestic with leading 0 (10-digit landline, 11-digit mobile)
+                if (d.length in 10..11 && d.startsWith("0")) out.add("44" + d.drop(1))
+                // UK domestic without 0 (10 digits, e.g. 7700900123)
+                if (d.length == 10 && !d.startsWith("0")) out.add("44" + d)
+                // UK international without '+': 44 ... (12 digits)
+                if (d.length == 12 && d.startsWith("44")) out.add(d)
             }
         }
         out.add(d)
         return out
+    }
+
+    /**
+     * Convert a typed-in number to full international digits for
+     * [countryCode] (ISO, e.g. "ZA") — the inverse of what [candidates]
+     * does on the wire. Used when the user blocks a number: type
+     * `082 555 0134` with South Africa selected, get `27825550134`.
+     *
+     *  - numbers already in international form (leading '+', or starting
+     *    with the dial code) pass through unchanged;
+     *  - `00` international-prefixed input is reduced to bare digits;
+     *  - known countries use their national conventions (SA 0XX… / 9-digit,
+     *    NA-1 10-digit, GB 0x…);
+     *  - any other country: strip one leading 0, prepend the dial code;
+     *  - unknown country: unchanged.
+     */
+    fun international(digits: String, countryCode: String?): String {
+        val plus = digits.trimStart().startsWith("+")
+        val d = clean(digits)
+        if (d.isEmpty()) return ""
+        if (plus) return d
+        if (d.startsWith("00")) {
+            val rest = d.removePrefix("00")
+            return if (rest.isEmpty()) "" else rest
+        }
+        val cc = countryCode?.uppercase()?.takeIf { it.length == 2 }?.let { COUNTRY_CODE[it] }
+        return when (cc) {
+            null -> d
+            "27" -> when {
+                d.length == 10 && d.startsWith("0") -> "27" + d.drop(1)
+                d.length == 9 -> "27" + d
+                d.length == 11 && d.startsWith("27") -> d
+                else -> d
+            }
+            "1" -> when {
+                d.length == 10 -> "1" + d
+                d.length == 11 && d.startsWith("1") -> d
+                else -> d
+            }
+            "44" -> when {
+                d.length in 10..11 && d.startsWith("0") -> "44" + d.drop(1)
+                d.length == 10 -> "44" + d
+                d.length == 12 && d.startsWith("44") -> d
+                else -> d
+            }
+            else -> if (d.length > cc.length && d.startsWith(cc)) d else cc + d.removePrefix("0")
+        }
+    }
+
+    /** Drop a leading `tel:`/`sip:` scheme; null in, null out. */
+    private fun stripScheme(s: String?): String? {
+        if (s.isNullOrEmpty()) return null
+        return when {
+            s.startsWith("tel:", ignoreCase = true) -> s.removePrefix("tel:")
+            s.startsWith("sip:", ignoreCase = true) -> s.removePrefix("sip:")
+            else -> s
+        }
     }
 
     /** Human display: SA numbers as 0XX XXX XXXX, others as +digits. */

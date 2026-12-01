@@ -161,6 +161,14 @@ class SpamStoreTest {
     }
 
     @Test
+    fun `feed row stored in local form blocks international dialing`() {
+        val (store, _, _) = fixture(feed = listOf(SpamEntry("0111234567")))
+        val v = store.verdict("+27111234567", "ZA")
+        assertTrue(v.blocked)
+        assertEquals("Known spam number", v.reason)
+    }
+
+    @Test
     fun `emergency floor beats feed`() {
         // 10111 is SA police; even if a feed contained it, it must pass.
         val (store, _, _) = fixture(feed = listOf(SpamEntry("10111")))
@@ -265,6 +273,22 @@ class SpamStoreTest {
     }
 
     @Test
+    fun `addUserBlock with country stores international form`() {
+        val (store, _, db) = fixture()
+        runBlocking { store.addUserBlock("07700900123", "", "GB") }
+        assertEquals(setOf("447700900123"), db.userBlockDao.blocks.keys)
+        assertTrue(store.verdict("+447700900123", "GB").blocked)
+        assertTrue(store.verdict("07700900123", "GB").blocked)
+    }
+
+    @Test
+    fun `addUserBlock plus-prefixed stored as-is despite other country`() {
+        val (store, _, db) = fixture()
+        runBlocking { store.addUserBlock("+27 11 123 4567", "", "DE") }
+        assertEquals(setOf("27111234567"), db.userBlockDao.blocks.keys)
+    }
+
+    @Test
     fun `temp allow stored locally also exempts international dialing`() {
         val (store, _, _) = fixture(feed = listOf(SpamEntry("27111234567")))
         runBlocking { store.tempAllow("0111234567", 24 * 3600 * 1000L) }
@@ -298,5 +322,25 @@ class SpamStoreTest {
         runBlocking { fresh.load() }
         assertFalse(fresh.current.premiumRules)
         assertEquals(24, fresh.current.syncHours)
+    }
+
+    @Test
+    fun `settings json without country key loads with default`() {
+        // Pre-country-feature saves have no "country" key; the adapter must
+        // fall back to the default instead of failing.
+        val db = FakeDb()
+        val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
+        runBlocking {
+            db.metaDao.upsert(
+                Meta(
+                    BouncerDatabase.META_SETTINGS,
+                    """{"blockAction":"reject","silentForward":false,"voicemail":"","premiumRules":true,"autoSync":true,"syncHours":6,"wifiOnly":true,"callShieldEnabled":true,"saEnabled":true,"feeds":[],"onboarded":false,"customUrl":"","customEnabled":false}""",
+                ),
+            )
+        }
+        val settings = SettingsRepo(db, moshi)
+        runBlocking { settings.load() }
+        assertEquals("", settings.current.country)
+        assertEquals(AppSettings.ACTION_REJECT, settings.current.blockAction)
     }
 }

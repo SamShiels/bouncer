@@ -51,16 +51,24 @@ class SpamStore(
         return o
     }
 
-    /** Feed rows from active origins only. */
+    /**
+     * Feed rows from active origins, indexed the same way as user blocks
+     * (stored form plus international expansion). Both forms are complete
+     * numbers, so the no-prefix-matching guarantee still holds.
+     */
     private fun activeFeedNumbers(rows: List<SpamEntry>): Set<String> =
-        rows.filter { it.origin in activeOrigins() }.map { it.number }.toHashSet()
+        rows.filter { it.origin in activeOrigins() }.flatMap { indexForms(it.number) }.toHashSet()
 
     /**
-     * Indexing forms for a stored number: itself plus, for a 10-digit
-     * national number with a leading 0, the South African international
-     * form ("011…" → "2711…").
+     * Indexing forms for a stored number: the cleaned digits plus, for a
+     * 10-digit national number with a leading 0, the South African
+     * international form ("011…" → "2711…"). Cleaning here makes stale rows
+     * (e.g. from an older version that stored spaced numbers) match and
+     * delete correctly.
      */
-    private fun indexForms(digits: String): Set<String> {
+    private fun indexForms(raw: String): Set<String> {
+        val digits = NumberNormalizer.clean(raw)
+        if (digits.isEmpty()) return emptySet()
         val s = mutableSetOf(digits)
         if (digits.length == 10 && digits.startsWith("0")) s += "27" + digits.drop(1)
         return s
@@ -131,11 +139,18 @@ class SpamStore(
 
     // ---- mutations (each persists then refreshes the in-memory copy) ----
 
-    suspend fun addUserBlock(number: String, note: String) {
+    /**
+     * Add a number to the personal block list. [country] (ISO) canonicalizes
+     * national input to international form before storing ("07700900123"
+     * with "GB" → "447700900123"); null stores the cleaned digits as typed.
+     * Leading '+' is already international and passes through unchanged.
+     * Emergency numbers are refused.
+     */
+    suspend fun addUserBlock(number: String, note: String, country: String? = null) {
         val n = NumberNormalizer.clean(number)
         if (n.isEmpty()) return
         if (NumberNormalizer.isEmergency(n)) return
-        db.userBlockDao().upsert(UserBlock(n, note, System.currentTimeMillis()))
+        db.userBlockDao().upsert(UserBlock(NumberNormalizer.international(number, country), note, System.currentTimeMillis()))
         user = db.userBlockDao().all().flatMap { indexForms(it.number) }.toHashSet()
     }
 
@@ -145,11 +160,16 @@ class SpamStore(
         user = db.userBlockDao().all().flatMap { indexForms(it.number) }.toHashSet()
     }
 
-    suspend fun tempAllow(number: String, durationMs: Long) {
+    /**
+     * Temporarily allow a number for [durationMs] (false-positive escape
+     * hatch). [country] canonicalizes exactly like [addUserBlock]; null
+     * stores the cleaned digits as typed.
+     */
+    suspend fun tempAllow(number: String, durationMs: Long, country: String? = null) {
         val n = NumberNormalizer.clean(number)
         if (n.isEmpty()) return
         val expires = System.currentTimeMillis() + durationMs
-        db.tempAllowDao().upsert(TempAllow(n, expires))
+        db.tempAllowDao().upsert(TempAllow(NumberNormalizer.international(number, country), expires))
         db.tempAllowDao().purge(System.currentTimeMillis())
         val t = mutableMapOf<String, Long>()
         for (a in db.tempAllowDao().all()) {

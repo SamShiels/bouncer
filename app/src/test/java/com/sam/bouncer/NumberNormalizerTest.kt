@@ -70,6 +70,13 @@ class NumberNormalizerTest {
     }
 
     @Test
+    fun `candidates GB mobile 11 digit 0 leading expands`() {
+        val c = NumberNormalizer.candidates("07700900123", "GB")
+        assertTrue(c.contains("447700900123"))
+        assertTrue(c.contains("07700900123"))
+    }
+
+    @Test
     fun `unknown country keeps raw digits only`() {
         assertEquals(setOf("5551234567"), NumberNormalizer.candidates("5551234567", null))
     }
@@ -107,5 +114,78 @@ class NumberNormalizerTest {
     @Test
     fun `display unknown length as-is`() {
         assertEquals("12345", NumberNormalizer.display("12345", "ZA"))
+    }
+
+    @Test
+    fun `international SA local 10 digit 0 leading expands`() {
+        assertEquals("27825550134", NumberNormalizer.international("082 555 0134", "ZA"))
+        assertEquals("27111234567", NumberNormalizer.international("0111234567", "ZA"))
+    }
+
+    @Test
+    fun `international SA 9 digit expands`() {
+        assertEquals("27825550134", NumberNormalizer.international("825550134", "ZA"))
+    }
+
+    @Test
+    fun `international SA already international passes through`() {
+        assertEquals("27825550134", NumberNormalizer.international("27825550134", "ZA"))
+        assertEquals("27111234567", NumberNormalizer.international("+27 11 123 4567", "ZA"))
+    }
+
+    @Test
+    fun `international US 10 digit expands and pass through`() {
+        assertEquals("15551234567", NumberNormalizer.international("5551234567", "US"))
+        assertEquals("15551234567", NumberNormalizer.international("15551234567", "US"))
+    }
+
+    @Test
+    fun `international GB local forms expand and pass through`() {
+        assertEquals("447700900123", NumberNormalizer.international("07700900123", "GB"))
+        assertEquals("447700900123", NumberNormalizer.international("7700900123", "GB"))
+        assertEquals("447700900123", NumberNormalizer.international("447700900123", "GB"))
+    }
+
+    @Test
+    fun `international other country strips one leading 0 and prepends dial code`() {
+        assertEquals("4930123456", NumberNormalizer.international("030123456", "DE"))
+        assertEquals("4930123456", NumberNormalizer.international("4930123456", "DE"))
+        assertEquals("254712345678", NumberNormalizer.international("0712345678", "KE"))
+    }
+
+    @Test
+    fun `international 00 international prefix reduces to bare digits`() {
+        assertEquals("27825550134", NumberNormalizer.international("0027825550134", "ZA"))
+    }
+
+    @Test
+    fun `international unknown country unchanged`() {
+        assertEquals("5551234567", NumberNormalizer.international("5551234567", null))
+        assertEquals("5551234567", NumberNormalizer.international("5551234567", "XX"))
+        assertEquals("", NumberNormalizer.international("", "ZA"))
+    }
+
+    @Test
+    fun `international plus-prefixed passes through with any country selected`() {
+        assertEquals("27111234567", NumberNormalizer.international("+27 11 123 4567", "DE"))
+        assertEquals("447700900123", NumberNormalizer.international("+44 7700 900123", "ZA"))
+    }
+
+    @Test
+    fun `nameOf maps known codes and uppercases unknown`() {
+        assertEquals("South Africa", NumberNormalizer.nameOf("ZA"))
+        assertEquals("United States", NumberNormalizer.nameOf("us"))
+        assertEquals("XX", NumberNormalizer.nameOf("XX"))
+        assertEquals("", NumberNormalizer.nameOf(null))
+    }
+
+    @Test
+    fun `COUNTRIES lists every known code with its dial code`() {
+        assertTrue(NumberNormalizer.COUNTRIES.contains("ZA" to "27"))
+        assertEquals(NumberNormalizer.COUNTRY_CODE.size, NumberNormalizer.COUNTRIES.size)
+        NumberNormalizer.COUNTRIES.forEach { (iso, cc) ->
+            assertEquals(2, iso.length)
+            assertTrue(cc.isNotEmpty())
+        }
     }
 }

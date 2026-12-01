@@ -113,7 +113,7 @@ fun BlockedLogScreen(app: BouncerApp) {
                             )
                             DotLeader(Modifier.weight(1f).height(6.dp).padding(horizontal = 8.dp))
                             MonoText(
-                                NumberNormalizer.display(c.number, Locale.getDefault().country),
+                                NumberNormalizer.display(c.number, app.deviceCountry()),
                                 style = MaterialTheme.typography.titleMedium,
                             )
                         }
@@ -131,7 +131,7 @@ fun BlockedLogScreen(app: BouncerApp) {
                             IconButton(
                                 onClick = {
                                     scope.launch {
-                                        app.store.tempAllow(c.number, 24 * 3600 * 1000L)
+                                        app.store.tempAllow(c.number, 24 * 3600 * 1000L, app.deviceCountry())
                                         tick++
                                     }
                                 },
@@ -144,7 +144,7 @@ fun BlockedLogScreen(app: BouncerApp) {
                             IconButton(
                                 onClick = {
                                     scope.launch {
-                                        app.store.addUserBlock(c.number, "From blocked log")
+                                        app.store.addUserBlock(c.number, "From blocked log", app.deviceCountry())
                                         tick++
                                     }
                                 },

@@ -19,6 +19,12 @@ data class FeedConfig(
 /** All user-facing configuration, stored as one JSON blob in the meta table. */
 data class AppSettings(
     val blockAction: String = ACTION_REJECT, // ACTION_REJECT | ACTION_SILENCE
+    /**
+     * ISO country code used to match local numbers against their
+     * international form ("082…" ↔ "2782…"). Empty = auto-detect from the
+     * SIM / phone language.
+     */
+    val country: String = "",
     val silentForward: Boolean = false,
     val voicemail: String = "",
     val premiumRules: Boolean = true,

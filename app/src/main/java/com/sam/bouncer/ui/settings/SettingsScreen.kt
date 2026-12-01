@@ -2,6 +2,7 @@ package com.sam.bouncer.ui.settings
 
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,10 +35,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.sam.bouncer.BouncerApp
 import com.sam.bouncer.data.AppSettings
+import com.sam.bouncer.data.NumberNormalizer
+import com.sam.bouncer.ui.CountryPickerDialog
+import com.sam.bouncer.ui.MonoText
 import com.sam.bouncer.ui.PageTitle
 import com.sam.bouncer.ui.PaperCard
 import com.sam.bouncer.ui.SectionHeader
@@ -55,6 +61,15 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
     val scope = rememberCoroutineScope()
     val roles = app.roles
     val redirection by roles.redirectionHeld
+    var countryOpen by remember { mutableStateOf(false) }
+
+    val country = settings.country
+    val countryLabel = if (country.isEmpty()) {
+        val detected = app.deviceCountry()
+        if (detected == null) "Auto (none detected)" else "Auto — ${NumberNormalizer.nameOf(detected)} detected"
+    } else {
+        "+${NumberNormalizer.COUNTRY_CODE[country.uppercase()].orEmpty()} ${NumberNormalizer.nameOf(country)}"
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
@@ -65,6 +80,34 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         }
 
         item { SectionHeader("Call handling") }
+
+        item {
+            PaperCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(3.dp))
+                        .clickable { countryOpen = true }
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Country code", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Turns local numbers into their international form for matching " +
+                                "and storage. Auto uses the SIM or phone language.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    MonoText(
+                        countryLabel,
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
 
         item {
             PaperCard(Modifier.fillMaxWidth()) {
@@ -310,6 +353,18 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
         }
 
         item { Spacer(Modifier.height(8.dp)) }
+    }
+
+    if (countryOpen) {
+        CountryPickerDialog(
+            current = country,
+            onPick = { iso ->
+                scope.launch {
+                    app.settings.update { it.copy(country = iso) }
+                }
+            },
+            onDismiss = { countryOpen = false },
+        )
     }
 }
 

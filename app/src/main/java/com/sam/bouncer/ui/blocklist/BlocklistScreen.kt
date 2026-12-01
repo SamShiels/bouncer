@@ -140,7 +140,7 @@ fun BlocklistScreen(app: BouncerApp) {
                         }
                         items(entries.size) { i ->
                             val b = entries[i]
-                            DirectoryEntryRow(b, onDelete = {
+                            DirectoryEntryRow(b, app.deviceCountry(), onDelete = {
                                 scope.launch {
                                     app.store.removeUserBlock(b.number)
                                     tick++
@@ -159,14 +159,14 @@ fun BlocklistScreen(app: BouncerApp) {
 }
 
 @Composable
-private fun DirectoryEntryRow(b: UserBlock, onDelete: () -> Unit) {
+private fun DirectoryEntryRow(b: UserBlock, country: String?, onDelete: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             MonoText(
-                NumberNormalizer.display(b.number, Locale.getDefault().country),
+                NumberNormalizer.display(b.number, country),
                 style = MaterialTheme.typography.titleMedium,
             )
             if (b.note.isNotBlank()) {

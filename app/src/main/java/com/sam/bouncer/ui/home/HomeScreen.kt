@@ -235,7 +235,7 @@ fun HomeScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 MonoText(
-                                    NumberNormalizer.display(c.number, Locale.getDefault().country),
+                                    NumberNormalizer.display(c.number, app.deviceCountry()),
                                     style = MaterialTheme.typography.titleSmall,
                                 )
                                 Text(

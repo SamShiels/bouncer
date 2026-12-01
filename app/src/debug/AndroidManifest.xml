@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: merge in the call simulator. Release APKs never
+     contain it (neither the class nor this declaration).
+     Launch: adb shell am start -n com.sam.bouncer/.call.CallSimulator
+     with extra "number" (see README, "Simulating calls on a real device"). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".call.CallSimulator"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+    </application>
+</manifest>

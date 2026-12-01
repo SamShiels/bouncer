@@ -55,10 +55,15 @@ class BouncerApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /**
-     * Best-effort device country for number normalization (the screening
-     * callback carries no country): SIM country first, then the UI locale.
+     * Country for number normalization (the screening callback carries no
+     * country): the user's explicit choice (Colophon / block dialog) wins;
+     * otherwise SIM country, then the UI locale.
      */
     fun deviceCountry(): String? {
+        val override = settings.current.country
+            .trim().uppercase()
+            .takeIf { it.isNotEmpty() && it.length == 2 }
+        if (override != null) return override
         val tm = getSystemService(TELEPHONY_SERVICE) as? TelephonyManager
         val sim = tm?.simCountryIso?.uppercase()?.takeIf { it.isNotBlank() && it.length == 2 }
         if (sim != null) return sim

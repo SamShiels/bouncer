@@ -4,6 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -231,23 +235,58 @@ fun MonoText(
 /**
  * The app's core interaction: adding a number to the personal block
  * list. Used from the cover (quick add) and the Directory (FAB).
- * Emergency numbers are refused.
+ *
+ * The country code is picked, not typed: type `082 555 0134`, choose
+ * South Africa, and the number is stored as `27825550134`. The choice is
+ * persisted (it also drives matching of local numbers on incoming
+ * calls); "Auto" falls back to the SIM / phone language. Numbers typed
+ * with spaces, dashes or a leading '+' are all accepted — only the
+ * digits matter. Emergency numbers are refused.
  */
 @Composable
 fun AddNumberDialog(app: BouncerApp, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var number by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var country by remember { mutableStateOf(app.settings.current.country) }
+    var countryOpen by remember { mutableStateOf(false) }
 
     val cleaned = NumberNormalizer.clean(number)
     val isEmergency = cleaned.isNotEmpty() && cleaned in NumberNormalizer.EMERGENCY
     val valid = cleaned.isNotEmpty() && !isEmergency
+
+    val countryLabel = if (country.isEmpty()) {
+        val detected = app.deviceCountry()
+        if (detected == null) "Auto (none detected)" else "Auto — ${NumberNormalizer.nameOf(detected)} detected"
+    } else {
+        "+${NumberNormalizer.COUNTRY_CODE[country.uppercase()].orEmpty()} ${NumberNormalizer.nameOf(country)}"
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Block a number", style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(PaperShape)
+                        .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant))
+                        .clickable { countryOpen = true }
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        MonoText(
+                            "COUNTRY CODE",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                        Text(countryLabel, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    MonoText("CHANGE", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                }
                 OutlinedTextField(
                     value = number,
                     onValueChange = { number = it },
@@ -258,6 +297,10 @@ fun AddNumberDialog(app: BouncerApp, onDismiss: () -> Unit) {
                     isError = isEmergency,
                     supportingText = if (isEmergency) {
                         { Text("Emergency numbers can never be blocked") }
+                    } else if (country.isNotEmpty()) {
+                        {
+                            Text("Type the local number — the +${NumberNormalizer.COUNTRY_CODE[country.uppercase()].orEmpty()} prefix is added automatically.")
+                        }
                     } else {
                         null
                     },
@@ -275,7 +318,7 @@ fun AddNumberDialog(app: BouncerApp, onDismiss: () -> Unit) {
                 enabled = valid,
                 onClick = {
                     scope.launch {
-                        app.store.addUserBlock(number, note.trim())
+                        app.store.addUserBlock(number, note.trim(), country.ifBlank { app.deviceCountry() })
                         onDismiss()
                     }
                 },
@@ -283,4 +326,65 @@ fun AddNumberDialog(app: BouncerApp, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+
+    if (countryOpen) {
+        CountryPickerDialog(
+            current = country,
+            onPick = { iso ->
+                country = iso
+                scope.launch { app.settings.update { it.copy(country = iso) } }
+            },
+            onDismiss = { countryOpen = false },
+        )
+    }
+}
+
+/**
+ * Single-choice country list: "Auto" (detect from SIM / phone language)
+ * or one of the countries [NumberNormalizer] knows how to expand.
+ */
+@Composable
+fun CountryPickerDialog(
+    current: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Your country", style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PickerRow("Auto — detect from SIM or phone language", current.isEmpty()) {
+                    onPick("")
+                    onDismiss()
+                }
+                NumberNormalizer.COUNTRIES.forEach { (iso, cc) ->
+                    PickerRow("${NumberNormalizer.nameOf(iso)}  ·  +$cc", current.uppercase() == iso) {
+                        onPick(iso)
+                        onDismiss()
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun PickerRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+        if (selected) MonoText("●", color = MaterialTheme.colorScheme.primary)
+    }
 }
