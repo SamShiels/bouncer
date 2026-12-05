@@ -96,7 +96,10 @@ interface UserBlockDao {
     @Query("SELECT * FROM user_block WHERE number = :number")
     suspend fun byNumber(number: String): UserBlock?
 
-    @Insert
+    // @Upsert, not @Insert: re-blocking an already-blocked number updates
+    // the row in place; a plain insert throws a UNIQUE constraint
+    // violation (and crashes the UI coroutine that called it).
+    @Upsert
     suspend fun upsert(block: UserBlock)
 
     @Query("DELETE FROM user_block WHERE number = :number")
@@ -123,7 +126,9 @@ interface TempAllowDao {
     @Query("SELECT * FROM temp_allow")
     fun allSync(): List<TempAllow>
 
-    @Insert
+    // @Upsert, not @Insert: re-permitting refreshes expiresAt; a plain
+    // insert throws a UNIQUE constraint violation (crashes the UI).
+    @Upsert
     suspend fun upsert(allow: TempAllow)
 
     @Query("DELETE FROM temp_allow WHERE number = :number")
