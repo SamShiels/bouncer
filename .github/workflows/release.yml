@@ -39,7 +39,9 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: actions/setup-android@v4
+      # No setup-android step: the ubuntu-latest image ships the Android SDK
+      # with licenses pre-accepted (ANDROID_HOME set); AGP auto-installs any
+      # missing component. (actions/setup-android does not exist.)
 
       - name: Decode release keystore
         env:
