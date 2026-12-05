@@ -67,5 +67,40 @@
         <receiver
             android:name=".call.BlockActionReceiver"
             android:exported="false" />
+
+        <!--
+            WorkManager normally self-initializes through the androidx.startup
+            ContentProvider: on every process start, on the main thread,
+            before Application.onCreate. WorkManager initialization is a known
+            source of OEM crashes (MIUI and friends hand background-killed
+            apps restricted or null system services), and this app's process
+            is cold-started by incoming calls on locked phones — an uncaught
+            throw there kills the app mid-call. Remove the eager initializer
+            so the first WorkManager.getInstance() happens in BouncerApp's
+            guarded coroutine scope instead (see the WorkManager section in
+            BouncerApp.kt).
+        -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
+        <!--
+            Same reason: WorkManager enables this receiver once periodic work
+            exists, and it re-runs WorkManager initialization on the main
+            thread on the first process start after a reboot — exactly the
+            locked-phone, morning-call scenario. With it gone, scheduled work
+            resumes after a reboot on the next JobScheduler run or app launch
+            instead.
+        -->
+        <receiver
+            android:name="androidx.work.impl.background.systemalarm.RescheduleReceiver"
+            tools:node="remove" />
     </application>
 </manifest>

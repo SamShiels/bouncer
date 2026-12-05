@@ -1,10 +1,15 @@
 package com.sam.bouncer.call
 
+import android.Manifest
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.sam.bouncer.BouncerApp
 import com.sam.bouncer.R
 import com.sam.bouncer.data.NumberNormalizer
@@ -14,6 +19,8 @@ import kotlinx.coroutines.launch
 
 /** One notification per blocked/silenced call, with "Permit 24 h" and "Block" actions. */
 object Notifier {
+    private const val TAG = "Notifier"
+
     private val id = AtomicInteger(1)
 
     const val ACTION_PERMIT = "com.sam.bouncer.PERMIT"
@@ -22,6 +29,15 @@ object Notifier {
     const val EXTRA_NUMBER = "number"
 
     fun notifyBlocked(ctx: Context, digits: String, reason: String) {
+        // This method runs on the main thread in the middle of call
+        // screening. Android 13+ apps without POST_NOTIFICATIONS get their
+        // notification silently dropped by the framework (some OEM ROMs
+        // throw instead), so check the permission ourselves: skip with a
+        // log line, and never let an exception reach the call path.
+        if (!notificationsAllowed(ctx)) {
+            Log.w(TAG, "POST_NOTIFICATIONS not granted; blocked-call notification skipped")
+            return
+        }
         val nmgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         val display = NumberNormalizer.display(digits, BouncerApp.get().deviceCountry())
 
@@ -42,6 +58,17 @@ object Notifier {
     fun cancelAll(ctx: Context) {
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancelAll()
     }
+
+    /**
+     * May this app post notifications right now? The permission does not
+     * exist below Android 13; on 13+ the user can deny it at runtime, in
+     * which case posting is pointless (framework drops it) and, on some
+     * OEM ROMs, actively dangerous.
+     */
+    private fun notificationsAllowed(ctx: Context): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
 
     private fun actionIntent(ctx: Context, action: String, digits: String): PendingIntent {
         val intent = Intent(ctx, BlockActionReceiver::class.java).apply {

@@ -1,5 +1,6 @@
 package com.sam.bouncer.ui.feeds
 
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -121,14 +122,22 @@ fun FeedsScreen(app: BouncerApp) {
     LaunchedEffect(tick) { rows = loadFeedRows(app) }
     LaunchedEffect(settings) { rows = loadFeedRows(app) }
     LaunchedEffect(Unit) {
-        val wm = WorkManager.getInstance(app)
-        wm.getWorkInfosForUniqueWorkFlow(SyncWorker.WORK_NOW)
-            .map { it.firstOrNull() }
-            .collect { info ->
-                val wasRunning = syncing
-                syncing = info?.state == WorkInfo.State.RUNNING
-                if (wasRunning && !syncing) tick++
-            }
+        // WorkManager initialization can throw on OEM ROMs and this
+        // composition is not the place to find out: a failure just leaves
+        // the "syncing" indicator off, and the effect retries when the
+        // screen is re-entered.
+        try {
+            val wm = WorkManager.getInstance(app)
+            wm.getWorkInfosForUniqueWorkFlow(SyncWorker.WORK_NOW)
+                .map { it.firstOrNull() }
+                .collect { info ->
+                    val wasRunning = syncing
+                    syncing = info?.state == WorkInfo.State.RUNNING
+                    if (wasRunning && !syncing) tick++
+                }
+        } catch (e: Exception) {
+            Log.w("Feeds", "sync state unavailable: ${e.message}")
+        }
     }
 
     LazyColumn(

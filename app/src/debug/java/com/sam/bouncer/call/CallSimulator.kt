@@ -22,8 +22,8 @@ import com.sam.bouncer.data.NumberNormalizer
  * real phone, so "it didn't seem to work" becomes diagnosable:
  *
  *   - CALL_SCREENING role not actually held (or device < Android 11)
- *   - POST_NOTIFICATIONS not granted (rejection happens, notification is
- *     silently suppressed — the phone just doesn't ring, no visible trace)
+ *   - POST_NOTIFICATIONS not granted (rejection happens, the notification
+ *     is skipped with a logcat line — the phone just doesn't ring)
  *   - the number simply isn't in any active list (correct behaviour)
  *
  * Usage (debug build, device attached):

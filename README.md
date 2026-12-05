@@ -207,9 +207,11 @@ Each step maps to a silent failure mode; run in order:
    Or re-run the role request from in-app onboarding. On devices below
    Android 11 the screening role doesn't exist — only redirection (silent
    forward) can protect there.
-2. **Notifications granted?** (Android 13+) A rejected call with
-   `POST_NOTIFICATIONS` denied just stops ringing — no notification, no
-   in-app trace, easy to mistake for "nothing happened".
+2. **Notifications granted?** (Android 13+) With `POST_NOTIFICATIONS`
+   denied, a blocked call is still cut off and still lands in the Ledger —
+   only the "Blocked: …" notification is skipped (a line in logcat says so,
+   tag `Notifier`). Bouncer checks the permission before posting, so a
+   denied permission never crashes it.
    ```bash
    adb shell dumpsys package com.sam.bouncer | grep POST_NOTIFICATIONS    # granted=true
    ```
@@ -220,7 +222,12 @@ Each step maps to a silent failure mode; run in order:
 4. **OEM interference.** Some vendor builds report the role as held yet never
    invoke the service (or bury it behind their own caller-ID/call-blocking
    settings). Proof is logcat during a *real* call: if `ScreenCall` logs
-   nothing while the role is held, the OEM is swallowing the callback.
+   nothing while the role is held, the OEM is swallowing the callback. The
+   same ROMs kill background processes (MIUI most aggressively), so every
+   call cold-starts the app and the first call after a kill may just ring;
+   on those devices Bouncer shows a "Keeping Bouncer alive" card in
+   Settings with the exact toggles (autostart, battery, recent apps,
+   notifications).
 5. **Stale build or stale data?** Local ↔ international matching landed in
    0.2.0. If the installed APK predates it, a national-form entry (`087…`)
    will not match a call arriving as `+27…`:
@@ -289,3 +296,12 @@ app/src/test/java/…          JVM unit tests (normalizer, rules, store, sources
 scripts/make_seed.py         CallShield seed generator
 scripts/make_sa_seed.py      SA community snapshot generator
 ```
+
+One deliberate deviation from stock WorkManager: its androidx.startup
+ContentProvider initializer and boot-reschedule receiver are removed from
+the merged manifest (see `AndroidManifest.xml`), so WorkManager
+initialization — a known source of OEM crashes on background-killed apps —
+no longer runs unguarded on the main thread at process start; it happens
+on the app's guarded startup path instead. After a reboot, scheduled work
+resumes on the next JobScheduler run or app launch instead of a
+BOOT_COMPLETED wake.

@@ -1,6 +1,7 @@
 package com.sam.bouncer.ui.settings
 
 import android.content.Intent
+import android.os.Build
 import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -316,6 +317,30 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
             }
         }
 
+        if (Build.MANUFACTURER.lowercase() in AGGRESSIVE_KILLERS) {
+            item {
+                PaperCard(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SectionHeader("Keeping Bouncer alive")
+                        Text(
+                            "This phone's OS kills background apps aggressively, and Bouncer " +
+                                "needs to be woken up by every call. In your phone's settings " +
+                                "(search for Bouncer, or open the phone's security app): allow " +
+                                "autostart, set battery to \"No restrictions\", lock Bouncer in " +
+                                "the recent-apps list, and allow its notifications. Without " +
+                                "that, the first call after a kill may just ring, and the " +
+                                "background feed syncs may not run.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
         item { SectionHeader("About") }
 
         item {
@@ -381,3 +406,16 @@ private fun ActionChoice(
         OutlinedButton(onClick = onClick, modifier = modifier) { Text(label) }
     }
 }
+
+/**
+ * OEMs known to freeze or kill background apps hard enough that call
+ * screening cold-starts are the norm (MIUI first and foremost). The
+ * "Keeping Bouncer alive" card is shown only for these; on stock Android
+ * the OS starts the app for calls reliably and the card would just be
+ * noise.
+ */
+private val AGGRESSIVE_KILLERS = setOf(
+    "xiaomi", "mi", "redmi",
+    "honor", "huawei",
+    "oppo", "vivo", "oneplus", "realme", "meizu",
+)
