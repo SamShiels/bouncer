@@ -1,0 +1,32 @@
+// CI-only release signing. Invoked by .github/workflows/release.yml via:
+//
+//     ./gradlew -I ci/release-signing.gradle :app:assembleRelease
+//
+// The release keystore lives in GitHub secrets, never in the repo:
+//   BOUNCER_KEYSTORE_FILE      path to the decoded keystore
+//   BOUNCER_KEYSTORE_PASSWORD  keystore (store) password
+//   BOUNCER_KEY_ALIAS          key alias
+//   BOUNCER_KEY_PASSWORD       key password
+//
+// Local builds never pass this init script, so they are unaffected
+// (assembleRelease there produces an unsigned APK, as before).
+allprojects {
+    plugins.withId("com.android.application") {
+        def android = extensions.getByName("android")
+        def storeFile = System.getenv("BOUNCER_KEYSTORE_FILE")
+        if (storeFile == null) {
+            logger.warn("release-signing: BOUNCER_KEYSTORE_FILE not set; building an unsigned release")
+            return
+        }
+        android.signingConfigs {
+            create("ciRelease") {
+                storeFile = file(storeFile)
+                storePassword = System.getenv("BOUNCER_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("BOUNCER_KEY_ALIAS")
+                keyPassword = System.getenv("BOUNCER_KEY_PASSWORD")
+            }
+        }
+        android.buildTypes.getByName("release").signingConfig =
+            android.signingConfigs.getByName("ciRelease")
+    }
+}

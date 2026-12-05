@@ -8,3 +8,4 @@ captures/
 .cxx/
 /server/bouncer-server
 /server/snapshots/
+/keys/

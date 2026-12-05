@@ -33,6 +33,20 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+    lintOptions {
+        // The lint worker only reads the legacy lintOptions surface in AGP
+        // 8.7.3 (the new `lint { }` DSL is silently ignored — verified).
+        //
+        // The androidx.lifecycle 2.9.0 lint bundle's
+        // NonNullableMutableLiveDataDetector UAST detector crashes with the
+        // Kotlin 2.0.21 analysis API ("Found class KaCallableMemberCall,
+        // but interface was expected"), failing every lint run. In this
+        // AGP version only a per-issue severity override in the config file
+        // stops it (both `disable("...")` here and the config's <disable>
+        // element are ignored for bundled checks). Remove when on an AGP
+        // with the fix.
+        lintConfig = file("lint.xml")
+    }
     testOptions {
         // Unit tests exercise code that may touch android.util.Log (the
         // preload failure path); without this, every stub call throws.

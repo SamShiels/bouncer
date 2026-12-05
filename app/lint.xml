@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The androidx.lifecycle 2.9.0 lint bundle (lifecycle-livedata-core) ships
+  a UAST detector (NonNullableMutableLiveDataDetector, check id
+  NullSafeMutableLiveData) that crashes with the Kotlin 2.0.21 analysis API
+  — "Found class KaCallableMemberCall, but interface was expected" —
+  failing every lint run on AGP 8.7.3.
+  severity="none" removes the check entirely. (AGP 8.7.3 ignores the
+  <disable> element and the build-file disable() call for bundled checks;
+  only the severity override takes effect.) Referenced from
+  app/build.gradle.kts via lintOptions { lintConfig = file("lint.xml") }.
+  Remove when on an AGP whose lint environment matches the bundle.
+-->
+<lint>
+    <issue id="NullSafeMutableLiveData" severity="none" />
+</lint>
