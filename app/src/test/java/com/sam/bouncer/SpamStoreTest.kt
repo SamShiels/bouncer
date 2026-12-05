@@ -1,8 +1,9 @@
 package com.sam.bouncer
 
 import com.sam.bouncer.data.AppSettings
-import com.sam.bouncer.data.BlockedCall
-import com.sam.bouncer.data.BlockedCallDao
+import com.sam.bouncer.data.FeedConfig
+import com.sam.bouncer.data.CallLog
+import com.sam.bouncer.data.CallLogDao
 import com.sam.bouncer.data.Meta
 import com.sam.bouncer.data.MetaDao
 import com.sam.bouncer.data.BouncerDatabase
@@ -19,11 +20,15 @@ import com.sam.bouncer.data.UserBlockDao
 import androidx.room.DatabaseConfiguration
 import androidx.room.InvalidationTracker
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Collections
 
 // ---------- fakes ----------
 
@@ -56,10 +61,10 @@ open class FakeUserBlockDao : UserBlockDao {
     }
 }
 
-open class FakeBlockedCallDao : BlockedCallDao {
-    val calls = mutableListOf<BlockedCall>()
+open class FakeCallLogDao : CallLogDao {
+    val calls = mutableListOf<CallLog>()
     override suspend fun recent(limit: Int) = calls.sortedByDescending { it.ts }.take(limit)
-    override suspend fun insert(call: BlockedCall) {
+    override suspend fun insert(call: CallLog) {
         calls.add(call)
     }
 
@@ -100,13 +105,13 @@ open class FakeMetaDao : MetaDao {
 class FakeDb : BouncerDatabase() {
     val spamDao = FakeSpamDao()
     val userBlockDao = FakeUserBlockDao()
-    val blockedCallDao = FakeBlockedCallDao()
+    val callLogDao = FakeCallLogDao()
     val tempAllowDao = FakeTempAllowDao()
     val metaDao = FakeMetaDao()
 
     override fun spamDao() = spamDao
     override fun userBlockDao() = userBlockDao
-    override fun blockedCallDao() = blockedCallDao
+    override fun callLogDao() = callLogDao
     override fun tempAllowDao() = tempAllowDao
     override fun metaDao() = metaDao
     override fun clearAllTables() {}
@@ -121,6 +126,8 @@ class FakeDb : BouncerDatabase() {
 
 class SpamStoreTest {
 
+    private fun scope() = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     private fun fixture(
         feed: List<SpamEntry> = emptyList(),
         user: List<UserBlock> = emptyList(),
@@ -131,7 +138,7 @@ class SpamStoreTest {
         user.forEach { db.userBlockDao.blocks[it.number] = it }
         val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
         val settings = SettingsRepo(db, moshi)
-        val store = SpamStore(db, settings)
+        val store = SpamStore(db, settings, scope())
         if (!premiumRules) runBlocking { settings.update { it.copy(premiumRules = false) } }
         runBlocking { store.rebuild() }
         return Triple(store, settings, db)
@@ -328,17 +335,25 @@ class SpamStoreTest {
 
     @Test
     fun `feedSynced replaces only its own origin`() {
-        val (store, _, db) = fixture(feed = listOf(SpamEntry("15551234567", "spam", 1, SpamEntry.ORIGIN_CALLSHIELD)))
-        db.spamDao.entries += SpamEntry("27119999999", "spam", 1, SpamEntry.ORIGIN_SA)
+        val (store, settings, db) = fixture()
+        db.spamDao.entries += SpamEntry("15551234567", "spam", 1, SpamEntry.ORIGIN_CALLSHIELD)
+        db.spamDao.entries += SpamEntry("27119999999", "spam", 1, "my-feed")
         runBlocking {
-            store.feedSynced(SpamEntry.ORIGIN_SA, listOf(SpamEntry("27118888888")))
+            settings.update { it.copy(feeds = listOf(FeedConfig("my-feed", "My feed", "https://x.example/l.txt"))) }
+            store.rebuild()
         }
-        // SA snapshot replaced (new number only), callshield untouched
-        assertFalse(db.spamDao.entries.any { it.number == "27119999999" && it.origin == SpamEntry.ORIGIN_SA })
-        assertTrue(db.spamDao.entries.any { it.number == "27118888888" && it.origin == SpamEntry.ORIGIN_SA })
+        assertTrue(store.verdict("tel:+27119999999", "ZA").blocked)
+        runBlocking {
+            store.feedSynced("my-feed", listOf(SpamEntry("27118888888")))
+        }
+        // The feed's snapshot is replaced (new number only); callshield untouched
+        assertFalse(db.spamDao.entries.any { it.number == "27119999999" && it.origin == "my-feed" })
+        assertTrue(db.spamDao.entries.any { it.number == "27118888888" && it.origin == "my-feed" })
         assertTrue(db.spamDao.entries.any { it.number == "15551234567" && it.origin == SpamEntry.ORIGIN_CALLSHIELD })
-        // in-memory store reflects the swap
+        // In-memory store reflects the swap
         assertTrue(store.verdict("tel:+27118888888", "ZA").blocked)
+        assertFalse(store.verdict("tel:+27119999999", "ZA").blocked)
+        assertTrue(store.verdict("tel:+15551234567", "US").blocked) // callshield untouched
     }
 
     @Test
@@ -373,5 +388,127 @@ class SpamStoreTest {
         runBlocking { settings.load() }
         assertEquals("", settings.current.country)
         assertEquals(AppSettings.ACTION_REJECT, settings.current.blockAction)
+    }
+
+    // ---------- cold start: the main-thread crash regression ----------
+    //
+    // On phones where the OS kills the process (screen lock, low memory —
+    // common on MIUI), the next incoming call cold-starts the app and the
+    // screening callback calls verdict() on the MAIN thread. The old
+    // ensureLoaded() then ran a synchronous Room query on the main thread
+    // → IllegalStateException → process death ("keeps stopping" dialog)
+    // and a missed call. Invariants pinned below:
+    //   - verdict() on an unloaded store never touches the DAOs and
+    //     degrades to "let it ring";
+    //   - preload() loads in the background; the next verdict is real;
+    //   - a failed load leaves verdicts open and never throws.
+
+    /** Fake DB that records every synchronous DAO query with its calling thread. */
+    private class ColdDb : BouncerDatabase() {
+        val syncAccess = Collections.synchronizedList(mutableListOf<Pair<String, Thread>>())
+        var failSync = false
+
+        fun record(name: String) {
+            syncAccess += name to Thread.currentThread()
+            if (failSync) throw IllegalStateException("synchronous DAO query: $name")
+        }
+
+        inner class RSpamDao : SpamDao {
+            val entries = mutableListOf<SpamEntry>()
+            override suspend fun all() = entries.toList()
+            override fun allSync(): List<SpamEntry> { record("SpamDao.allSync"); return entries.toList() }
+            override suspend fun byOrigin(origin: String) = entries.filter { it.origin == origin }
+            override suspend fun countByOrigin(origin: String) = entries.count { it.origin == origin }
+            override suspend fun deleteByOrigin(origin: String) { entries.removeAll { it.origin == origin } }
+            override suspend fun insertAll(e: List<SpamEntry>) { entries += e }
+        }
+
+        inner class RUserBlockDao : UserBlockDao {
+            val blocks = mutableMapOf<String, UserBlock>()
+            override suspend fun all() = blocks.values.toList()
+            override fun allSync(): List<UserBlock> { record("UserBlockDao.allSync"); return blocks.values.toList() }
+            override suspend fun byNumber(number: String) = blocks[number]
+            override suspend fun upsert(block: UserBlock) { blocks[block.number] = block }
+            override suspend fun delete(number: String) { blocks.remove(number) }
+        }
+
+        inner class RTempAllowDao : TempAllowDao {
+            val allows = mutableMapOf<String, TempAllow>()
+            override suspend fun all() = allows.values.toList()
+            override fun allSync(): List<TempAllow> { record("TempAllowDao.allSync"); return allows.values.toList() }
+            override suspend fun upsert(allow: TempAllow) { allows[allow.number] = allow }
+            override suspend fun delete(number: String) { allows.remove(number) }
+            override suspend fun purge(now: Long) { allows.entries.removeIf { it.value.expiresAt < now } }
+        }
+
+        val spamDao = RSpamDao()
+        val userBlockDao = RUserBlockDao()
+        val tempAllowDao = RTempAllowDao()
+        val callLogDao = FakeCallLogDao()
+        val metaDao = FakeMetaDao()
+
+        override fun spamDao() = spamDao
+        override fun userBlockDao() = userBlockDao
+        override fun callLogDao() = callLogDao
+        override fun tempAllowDao() = tempAllowDao
+        override fun metaDao() = metaDao
+        override fun clearAllTables() {}
+        override fun createInvalidationTracker() = InvalidationTracker(this)
+        protected override fun createOpenHelper(config: DatabaseConfiguration): SupportSQLiteOpenHelper =
+            throw UnsupportedOperationException("fake database")
+    }
+
+    private fun moshi() = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
+
+    @Test
+    fun `cold verdict passes without any synchronous database access`() {
+        val db = ColdDb()
+        val store = SpamStore(db, SettingsRepo(db, moshi()), scope())
+        assertFalse(store.isLoaded)
+
+        // A number that WOULD be blocked once the store is loaded (premium
+        // range, rules enabled by default).
+        val v = store.verdict("tel:0871234567", "ZA")
+
+        assertFalse(v.blocked) // degrades to "let it ring" — no throw
+        // The crash invariant: the synchronous DAO queries (the ones Room
+        // forbids on the main thread) never ran on the calling thread.
+        val onCaller = db.syncAccess.filter { it.second == Thread.currentThread() }
+        assertTrue("synchronous DAO access on the caller's thread: $onCaller", onCaller.isEmpty())
+    }
+
+    @Test
+    fun `preload loads in the background and the next verdict is real`() {
+        val db = ColdDb()
+        db.spamDao.entries += SpamEntry("27111234567")
+        val store = SpamStore(db, SettingsRepo(db, moshi()), scope())
+        assertFalse(store.verdict("tel:0871234567", "ZA").blocked) // cold: rings
+
+        store.preload()
+        val deadline = System.currentTimeMillis() + 5000
+        while (!store.isLoaded && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertTrue("preload did not land", store.isLoaded)
+
+        assertTrue(store.verdict("tel:0871234567", "ZA").blocked)
+        assertEquals("Premium-rate number", store.verdict("tel:0871234567", "ZA").reason)
+        assertTrue(store.verdict("tel:+27111234567", "ZA").blocked) // feed row now matches
+        // The load read the database — but only off the caller's thread.
+        assertTrue(db.syncAccess.isNotEmpty())
+        assertTrue(db.syncAccess.all { it.second != Thread.currentThread() })
+    }
+
+    @Test
+    fun `a failing preload leaves verdicts open instead of throwing`() {
+        val db = ColdDb()
+        db.failSync = true
+        val store = SpamStore(db, SettingsRepo(db, moshi()), scope())
+        store.preload()
+
+        val deadline = System.currentTimeMillis() + 5000
+        while (db.syncAccess.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertTrue("preload never attempted the read", db.syncAccess.isNotEmpty())
+
+        assertFalse(store.isLoaded) // the load failed; the store stays cold
+        assertFalse(store.verdict("tel:0871234567", "ZA").blocked) // open, no exception
     }
 }

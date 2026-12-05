@@ -33,6 +33,11 @@ android {
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+    testOptions {
+        // Unit tests exercise code that may touch android.util.Log (the
+        // preload failure path); without this, every stub call throws.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 kotlin {
     compilerOptions {

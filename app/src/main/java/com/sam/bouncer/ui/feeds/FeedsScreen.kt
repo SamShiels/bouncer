@@ -77,14 +77,14 @@ private suspend fun loadFeedRows(app: BouncerApp): List<FeedRow> {
         removable = false,
     )
     rows += FeedRow(
-        id = SpamEntry.ORIGIN_SA,
-        name = "South African community list",
-        subtitle = "Bundled snapshot · whocallsme, petsplace, checkjobscam · refreshed at build time",
-        url = null,
-        count = app.db.spamDao().countByOrigin(SpamEntry.ORIGIN_SA),
-        version = app.metaString(BouncerDatabase.sourceVersionKey(SpamEntry.ORIGIN_SA)),
-        error = null,
-        enabled = s.saEnabled,
+        id = SpamEntry.ORIGIN_COMMUNITY,
+        name = "Bouncer community reports",
+        subtitle = "Signed snapshot · community report counts · labels calls only — never blocks",
+        url = s.communityUrl.ifBlank { null },
+        count = app.db.spamDao().countByOrigin(SpamEntry.ORIGIN_COMMUNITY),
+        version = app.metaString(BouncerDatabase.sourceVersionKey(SpamEntry.ORIGIN_COMMUNITY)),
+        error = app.metaString(BouncerDatabase.sourceErrorKey(SpamEntry.ORIGIN_COMMUNITY)),
+        enabled = s.communityEnabled,
         removable = false,
     )
     for (f in s.feeds) {
@@ -104,10 +104,12 @@ private suspend fun loadFeedRows(app: BouncerApp): List<FeedRow> {
 }
 
 /**
- * Sources: all the lists the book is printed from — the two built-in
- * lists plus any user-added URL feeds. Toggling a list off stops it
- * blocking immediately but keeps its numbers stored (re-enabling is
- * instant and works offline); removing a feed deletes its numbers.
+ * Sources: all the lists the book is printed from — CallShield, the
+ * community snapshot, and any user-added URL feeds. Toggling a list off
+ * stops it blocking immediately but keeps its numbers stored (re-enabling
+ * is instant and works offline); removing a feed deletes its numbers.
+ * The community row is the exception to "lists block calls": it labels
+ * suspected spam and never blocks.
  */
 @Composable
 fun FeedsScreen(app: BouncerApp) {
@@ -151,7 +153,8 @@ fun FeedsScreen(app: BouncerApp) {
                     Text(
                         "Lists that block calls. Switching a list off keeps its numbers stored, " +
                             "so switching it back on works instantly, offline. Removing a feed " +
-                            "deletes its numbers.",
+                            "deletes its numbers. The community row is different: it only labels " +
+                            "calls as suspected spam — it never blocks one.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Button(
@@ -200,7 +203,7 @@ fun FeedsScreen(app: BouncerApp) {
                             scope.launch {
                                 when (row.id) {
                                     SpamEntry.ORIGIN_CALLSHIELD -> app.feeds.setCallShieldEnabled(v)
-                                    SpamEntry.ORIGIN_SA -> app.feeds.setSaEnabled(v)
+                                    SpamEntry.ORIGIN_COMMUNITY -> app.feeds.setCommunityEnabled(v)
                                     else -> app.feeds.setFeedEnabled(row.id, v)
                                 }
                                 tick++

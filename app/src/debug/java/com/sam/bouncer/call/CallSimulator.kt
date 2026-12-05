@@ -3,6 +3,7 @@ package com.sam.bouncer.call
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import com.sam.bouncer.BouncerApp
@@ -33,8 +34,8 @@ import com.sam.bouncer.data.NumberNormalizer
  *
  * The verdict, log line and notification are real — the notification's
  * "Permit 24 h" / "Block permanently" actions apply real state — but no row
- * is inserted into the blocked-call log, so simulated calls never pollute
- * it. Use a number you don't expect to receive calls from.
+ * is inserted into the call log, so simulated calls never pollute it.
+ * Use a number you don't expect to receive calls from.
  */
 class CallSimulator : Activity() {
 
@@ -50,7 +51,14 @@ class CallSimulator : Activity() {
 
         val app = BouncerApp.get()
         app.roles.refresh()
-        app.store.ensureLoaded()
+        // A cold process (this activity started it) has an empty store;
+        // the load is background-only. Wait for it briefly so the
+        // simulated verdict is real, not a "not loaded yet" pass.
+        app.store.preload()
+        val deadline = SystemClock.elapsedRealtime() + 2000
+        while (!app.store.isLoaded && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(16)
+        }
         val verdict = app.store.verdict(number, app.deviceCountry())
 
         val display = NumberNormalizer.display(number, app.deviceCountry())
@@ -71,7 +79,7 @@ class CallSimulator : Activity() {
             if (s.silentForward && s.voicemail.isNotBlank()) {
                 Log.i(TAG, "sim: with silent forward on, would forward to ${s.voicemail.trim()}")
             }
-            // Same notification the real service posts (recordBlocked would
+            // Same notification the real service posts (recordCall would
             // also insert a log row; we deliberately skip that here).
             Notifier.notifyBlocked(this, NumberNormalizer.clean(number), "Simulated call · ${verdict.reason ?: "spam"}")
             toast("Simulated: $display blocked (${verdict.reason ?: "spam"})")

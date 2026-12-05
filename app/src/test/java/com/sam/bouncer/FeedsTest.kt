@@ -9,6 +9,9 @@ import com.sam.bouncer.data.SpamEntry
 import com.sam.bouncer.data.SpamStore
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,7 +37,8 @@ class FeedsTest {
         init {
             val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
             settings = SettingsRepo(db, moshi)
-            store = SpamStore(db, settings)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            store = SpamStore(db, settings, scope)
             manager = FeedManager(db, settings, store) { syncs.add("sync") }
             runBlocking {
                 settings.load()
@@ -43,9 +47,9 @@ class FeedsTest {
         }
     }
 
-    private fun Fixture.seed(origin: String, number: String) {
+    private fun Fixture.seed(origin: String, number: String, reports: Int = 1) {
         runBlocking {
-            db.spamDao.entries += SpamEntry(number, "spam", 1, origin)
+            db.spamDao.entries += SpamEntry(number, "spam", reports, origin)
             store.rebuild()
         }
     }
@@ -181,15 +185,24 @@ class FeedsTest {
     }
 
     @Test
-    fun `sa snapshot toggle stops and restores blocking without syncing`() {
+    fun `community toggle stops and restores labels without refetching`() {
         val f = Fixture()
-        f.seed(SpamEntry.ORIGIN_SA, "0829876543")
-        assertTrue(f.store.verdict("tel:0829876543", "ZA").blocked)
-        runBlocking { f.manager.setSaEnabled(false) }
+        f.seed(SpamEntry.ORIGIN_COMMUNITY, "0829876543", reports = 5) // ≥ default threshold
+        // Off by default: the row exists but labels nothing…
+        assertFalse(f.store.verdict("tel:0829876543", "ZA").reason.orEmpty().startsWith("Suspected spam"))
+        // …opt in: the label appears with no fetch (data already local).
+        runBlocking { f.manager.setCommunityEnabled(true) }
+        // Community data labels, never blocks.
         assertFalse(f.store.verdict("tel:0829876543", "ZA").blocked)
-        runBlocking { f.manager.setSaEnabled(true) }
-        assertTrue(f.store.verdict("tel:0829876543", "ZA").blocked)
-        assertTrue(f.syncs.isEmpty()) // bundled snapshot never syncs
+        assertTrue(f.store.verdict("tel:0829876543", "ZA").reason.orEmpty().startsWith("Suspected spam"))
+        assertEquals(listOf("sync"), f.syncs) // on triggers a sync
+        // Toggle off: label stops immediately, no sync.
+        runBlocking { f.manager.setCommunityEnabled(false) }
+        assertFalse(f.store.verdict("tel:0829876543", "ZA").reason.orEmpty().startsWith("Suspected spam"))
+        assertEquals(listOf("sync"), f.syncs)
+        // Data kept: re-enabling restores the label with no refetch.
+        runBlocking { f.manager.setCommunityEnabled(true) }
+        assertTrue(f.store.verdict("tel:0829876543", "ZA").reason.orEmpty().startsWith("Suspected spam"))
     }
 
     @Test
@@ -208,10 +221,15 @@ class FeedsTest {
     fun `disabling one feed leaves other origins blocking`() {
         val f = Fixture()
         f.seed("my-feed", "0821234567")
-        f.seed(SpamEntry.ORIGIN_SA, "0829876543")
+        f.seed("other-feed", "0829876543")
         f.seed(SpamEntry.ORIGIN_CALLSHIELD, "15551234567")
         runBlocking {
-            f.settings.update { it.copy(feeds = listOf(FeedConfig("my-feed", "My feed", "https://x.example/l.txt"))) }
+            f.settings.update {
+                it.copy(feeds = listOf(
+                    FeedConfig("my-feed", "My feed", "https://x.example/l.txt"),
+                    FeedConfig("other-feed", "Other feed", "https://y.example/l.txt"),
+                ))
+            }
             f.store.rebuild()
         }
         runBlocking { f.manager.setFeedEnabled("my-feed", false) }

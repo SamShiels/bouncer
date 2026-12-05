@@ -37,7 +37,7 @@ class RedirectService : CallRedirectionService() {
 
         try {
             redirectCall(Uri.parse("tel:" + s.voicemail.trim()), account, false)
-            app.recordBlocked(callNumber.toString(), verdict.reason ?: "spam", notify = true)
+            app.recordCall(callNumber.toString(), verdict, notify = true, direction = "out")
             Log.i(TAG, "redirected ${callNumber} to voicemail (${verdict.reason})")
         } catch (e: Exception) {
             Log.w(TAG, "redirect failed: ${e.message}")

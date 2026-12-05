@@ -1,8 +1,8 @@
 package com.sam.bouncer.data
 
 /**
- * User-facing management of block lists: add/remove/toggle URL feeds and the
- * two built-in lists.
+ * User-facing management of block lists: add/remove/toggle URL feeds, the
+ * CallShield database, and the signed community-report snapshot.
  *
  * Toggle semantics (deliberate): disabling a list stops it blocking
  * immediately but keeps its rows in the DB, so re-enabling is instant and
@@ -50,10 +50,17 @@ class FeedManager(
         if (enabled) onSyncNow()
     }
 
-    /** SA snapshot toggle; off stops blocking on it immediately (data kept). */
-    suspend fun setSaEnabled(enabled: Boolean) {
-        settings.update { it.copy(saEnabled = enabled) }
+    /**
+     * Community reporting toggle. Off stops both halves immediately: no
+     * more "suspected spam" labels, and the Report action disappears from
+     * blocked-call notifications. On triggers a sync so the snapshot is
+     * current; the data, if ever fetched, is kept (re-enabling is instant
+     * and works offline).
+     */
+    suspend fun setCommunityEnabled(enabled: Boolean) {
+        settings.update { it.copy(communityEnabled = enabled) }
         store.rebuild()
+        if (enabled) onSyncNow()
     }
 
     companion object {

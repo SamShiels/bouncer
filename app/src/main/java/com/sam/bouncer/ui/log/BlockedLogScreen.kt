@@ -35,7 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.sam.bouncer.BouncerApp
-import com.sam.bouncer.data.BlockedCall
+import com.sam.bouncer.data.CallLog
 import com.sam.bouncer.data.NumberNormalizer
 import com.sam.bouncer.ui.DotLeader
 import com.sam.bouncer.ui.MonoText
@@ -47,21 +47,25 @@ import kotlinx.coroutines.launch
 private val timeFmt = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
 
 /**
- * The Ledger: every call the app blocked or silenced, most recent
- * first, ruled like a book of accounts.
+ * The Ledger: every call the phone received, most recent first, ruled
+ * like a book of accounts — blocked and silenced calls with their reason,
+ * rang calls plainly, and outbound calls forwarded to voicemail tagged
+ * "Redirected".
  * Per row:
- *  - "Permit 24 h": the number gets a temporary allow (false-positive fix)
- *  - "Block": the number moves into the permanent personal block list
+ *  - blocked rows: "Permit 24 h" (temporary allow, false-positive fix) and
+ *    "Block" (move into the permanent personal block list)
+ *  - rang rows: "Block" only — permitting a number that already rang is a
+ *    no-op
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BlockedLogScreen(app: BouncerApp) {
     val scope = rememberCoroutineScope()
-    var log by remember { mutableStateOf<List<BlockedCall>>(emptyList()) }
+    var log by remember { mutableStateOf<List<CallLog>>(emptyList()) }
     var tick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(tick) {
-        log = app.db.blockedCallDao().recent(50)
+        log = app.db.callLogDao().recent(50)
     }
 
     Scaffold(
@@ -73,7 +77,7 @@ fun BlockedLogScreen(app: BouncerApp) {
                         TextButton(
                             onClick = {
                                 scope.launch {
-                                    app.db.blockedCallDao().clear()
+                                    app.db.callLogDao().clear()
                                     tick++
                                 }
                             },
@@ -92,7 +96,7 @@ fun BlockedLogScreen(app: BouncerApp) {
                 Text("The ledger is clean.", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "No blocked calls yet.",
+                    "No calls logged yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -122,29 +126,36 @@ fun BlockedLogScreen(app: BouncerApp) {
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val label = when {
+                                c.direction == "out" -> "Redirected to voicemail"
+                                !c.blocked -> c.reason.ifBlank { "Rang" }
+                                else -> c.reason
+                            }
                             Text(
-                                c.reason,
+                                label,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        app.store.tempAllow(c.number, 24 * 3600 * 1000L, app.deviceCountry())
-                                        tick++
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    Icons.Filled.PersonAdd,
-                                    contentDescription = "Permit ${c.number} for 24 hours",
-                                )
+                            if (c.blocked) {
+                                IconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            app.store.tempAllow(c.number, 24 * 3600 * 1000L, app.deviceCountry())
+                                            tick++
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Filled.PersonAdd,
+                                        contentDescription = "Permit ${c.number} for 24 hours",
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = {
                                     scope.launch {
-                                        app.store.addUserBlock(c.number, "From blocked log", app.deviceCountry())
+                                        app.store.addUserBlock(c.number, "From call log", app.deviceCountry())
                                         tick++
                                     }
                                 },

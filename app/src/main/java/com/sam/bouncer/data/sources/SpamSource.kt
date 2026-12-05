@@ -24,8 +24,13 @@ interface SpamSource {
      * (for CallShield the integer version, for custom feeds an ETag or
      * Last-Modified header), or null if the check failed or the server
      * gives no version — in that case [fetchAllWithVersion] runs.
+     *
+     * [local] is the version token the app stored from the last sync.
+     * Sources may use it to make the check conditional (the community
+     * snapshot sends `If-None-Match` and treats a 304 as "unchanged");
+     * sources without conditional support ignore it.
      */
-    suspend fun latestVersion(): String?
+    suspend fun latestVersion(local: String? = null): String?
 
     /**
      * Full snapshot plus a version token derived from the same response,
@@ -62,11 +67,16 @@ class HttpFeedFetcher(private val client: OkHttpClient) : FeedFetcher {
         // Single-valued header view (first value wins) — enough for ETag /
         // Last-Modified and the CallShield version read.
         val single = response.headers.names().associateWith { response.header(it) ?: "" }
+        // 204/304 responses carry no body; hand back an empty source so
+        // conditional checks (If-None-Match) can inspect the status.
+        val body = response.body?.source()
+            ?: if (response.code == 204 || response.code == 304) okio.Buffer()
+            else throw IOException("empty response body")
         return FetchResult(
             ok = response.isSuccessful,
             code = response.code,
             headers = single,
-            body = response.body?.source() ?: throw IOException("empty response body"),
+            body = body,
         )
     }
 }
@@ -87,7 +97,8 @@ class CallShieldSource(private val fetch: FeedFetcher) : SpamSource {
     override val displayName = "CallShield community DB"
     val url = "https://raw.githubusercontent.com/SysAdminDoc/CallShield/master/data/spam_numbers.json"
 
-    override suspend fun latestVersion(): String? = withContext(Dispatchers.IO) {
+    // `local` is ignored: the Range read is already cheap enough.
+    override suspend fun latestVersion(local: String?): String? = withContext(Dispatchers.IO) {
         // Normal path: 512-byte Range read, parse the "version" field.
         // (Read from the stream itself: a fresh network body's internal
         // buffer is empty until bytes are requested.)
@@ -180,7 +191,8 @@ class UrlSource(
     override val id: String get() = feedId
     override val displayName = name
 
-    override suspend fun latestVersion(): String? = withContext(Dispatchers.IO) {
+    // `local` is ignored: a plain GET is the whole feed (small by nature).
+    override suspend fun latestVersion(local: String?): String? = withContext(Dispatchers.IO) {
         val r = fetch(url, "GET", null, emptyMap())
         if (!r.ok) return@withContext null
         r.headers["ETag"] ?: r.headers["Last-Modified"]

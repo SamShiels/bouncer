@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.sam.bouncer.BouncerApp
@@ -17,7 +18,11 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.launch
 
-/** One notification per blocked/silenced call, with "Permit 24 h" and "Block" actions. */
+/**
+ * One notification per blocked/silenced call, with "Permit 24 h" and
+ * "Block permanently" actions — plus a "Report" action when community
+ * reporting is enabled, which sends the number to the community server.
+ */
 object Notifier {
     private const val TAG = "Notifier"
 
@@ -25,6 +30,7 @@ object Notifier {
 
     const val ACTION_PERMIT = "com.sam.bouncer.PERMIT"
     const val ACTION_BLOCK = "com.sam.bouncer.BLOCK"
+    const val ACTION_REPORT = "com.sam.bouncer.REPORT"
     const val ACTION_OPEN = "com.sam.bouncer.OPEN"
     const val EXTRA_NUMBER = "number"
 
@@ -38,10 +44,11 @@ object Notifier {
             Log.w(TAG, "POST_NOTIFICATIONS not granted; blocked-call notification skipped")
             return
         }
+        val app = BouncerApp.get()
         val nmgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        val display = NumberNormalizer.display(digits, BouncerApp.get().deviceCountry())
+        val display = NumberNormalizer.display(digits, app.deviceCountry())
 
-        val n = NotificationCompat.Builder(ctx, BouncerApp.CH_BLOCK)
+        val builder = NotificationCompat.Builder(ctx, BouncerApp.CH_BLOCK)
             .setSmallIcon(R.drawable.ic_shield)
             .setContentTitle("Blocked: $display")
             .setContentText(reason)
@@ -50,9 +57,11 @@ object Notifier {
             .setContentIntent(actionIntent(ctx, ACTION_OPEN, digits))
             .addAction(0, "Permit 24 h", actionIntent(ctx, ACTION_PERMIT, digits))
             .addAction(0, "Block permanently", actionIntent(ctx, ACTION_BLOCK, digits))
-            .build()
-
-        nmgr.notify(id.getAndIncrement(), n)
+        val s = app.settings.current
+        if (s.communityEnabled && s.communityUrl.isNotBlank()) {
+            builder.addAction(0, "Report", actionIntent(ctx, ACTION_REPORT, digits))
+        }
+        nmgr.notify(id.getAndIncrement(), builder.build())
     }
 
     fun cancelAll(ctx: Context) {
@@ -86,9 +95,10 @@ object Notifier {
 
 /**
  * Handles notification actions:
- *  - PERMIT: 24 h temporary allow (false-positive escape hatch)
- *  - BLOCK:  move the number into the user block list
- *  - OPEN:   bring the app to the front
+ *  - PERMIT:  24 h temporary allow (false-positive escape hatch)
+ *  - BLOCK:   move the number into the user block list
+ *  - REPORT:  send the number to the community report server (opt-in)
+ *  - OPEN:    bring the app to the front
  */
 class BlockActionReceiver : BroadcastReceiver() {
 
@@ -101,6 +111,21 @@ class BlockActionReceiver : BroadcastReceiver() {
                 app.scope.launch { app.store.tempAllow(digits, 24 * 3600 * 1000L, app.deviceCountry()) }
             Notifier.ACTION_BLOCK ->
                 app.scope.launch { app.store.addUserBlock(digits, "Blocked from call notification", app.deviceCountry()) }
+            Notifier.ACTION_REPORT ->
+                app.scope.launch {
+                    val url = app.settings.current.communityUrl.trim()
+                    val ok = url.isNotBlank() &&
+                        try {
+                            com.sam.bouncer.data.Community.report(app.fetch, url, digits, app.deviceToken())
+                        } catch (e: Exception) {
+                            false
+                        }
+                    Toast.makeText(
+                        ctx,
+                        if (ok) "Reported to the community" else "Report didn't go through — try again later",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
             Notifier.ACTION_OPEN ->
                 ctx.startActivity(
                     Intent(ctx, com.sam.bouncer.ui.MainActivity::class.java)

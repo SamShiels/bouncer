@@ -1,13 +1,18 @@
 package com.sam.bouncer.data
 
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
 /**
  * In-memory verdict engine. CallScreeningService has roughly two seconds to
  * answer before the system cancels screening, so every lookup here is an
  * in-memory set operation — no Room queries, no network, no disk.
  *
  * The sets are rebuilt (atomically swapped as immutable copies) whenever a
- * feed sync, the bundled seed, a user block change, or a temporary allow
- * expires.
+ * feed sync (including the community snapshot), a user block change, or a
+ * temporary allow expires.
  *
  * Indexing:
  *  - feed data: exact match on stored digits only (no prefix matching, so a
@@ -15,10 +20,17 @@ package com.sam.bouncer.data
  *  - user blocks and temporary allows are indexed under both the stored form
  *    and its international expansion, so "011 123 4567" also blocks a call
  *    arriving as "+27 11 123 4567".
+ *
+ * Cold start: the database read that fills the sets is background-only —
+ * a synchronous Room query on the main thread is an exception, not a delay.
+ * A process killed by the OS (screen lock, low memory) cold-starts with the
+ * sets empty; until [preload] lands, [verdict] degrades to "let it ring"
+ * instead of touching the database.
  */
 class SpamStore(
     private val db: BouncerDatabase,
     private val settings: SettingsRepo,
+    private val scope: CoroutineScope,
 ) {
     data class Verdict(val blocked: Boolean, val reason: String?) {
         companion object {
@@ -35,7 +47,17 @@ class SpamStore(
     @Volatile private var feed: Set<String> = emptySet()
     @Volatile private var user: Set<String> = emptySet()
     @Volatile private var temp: Map<String, Long> = emptyMap()
+    /**
+     * Community counts indexed like feed rows (stored form plus
+     * international expansion): form → report count. Feeds the
+     * "suspected spam" LABEL only — the suspected tier in [verdict]
+     * consults this map and never blocks on it.
+     */
+    @Volatile private var community: Map<String, Int> = emptyMap()
     @Volatile private var loaded = false
+
+    /** True once the sets have been read from the database. */
+    val isLoaded: Boolean get() = loaded
 
     /**
      * Origins whose rows participate in verdicts right now. Disabling a
@@ -46,7 +68,6 @@ class SpamStore(
         val s = settings.current
         val o = LinkedHashSet<String>()
         if (s.callShieldEnabled) o += SpamEntry.ORIGIN_CALLSHIELD
-        if (s.saEnabled) o += SpamEntry.ORIGIN_SA
         for (f in s.feeds) if (f.enabled) o += f.id
         return o
     }
@@ -75,16 +96,30 @@ class SpamStore(
     }
 
     /**
-     * Synchronous load for the fast path. Called from the call services,
-     * which may arrive before the app's background preload finished.
-     * A one-time Room read of ~50k rows is tens of ms; acceptable once,
-     * and never on the hot path after the preload has run.
+     * Start (or confirm) the background load of the sets from the database.
+     * Always runs on a background dispatcher: a synchronous Room query on
+     * the main thread is an exception, not a delay. Idempotent — concurrent
+     * calls collapse into one load. On the main thread the load is merely
+     * in flight: [isLoaded] stays false until it lands, and callers that
+     * cannot wait get a degraded [verdict] (see [verdict]) instead of a
+     * crash. A failed load is logged and leaves the store unloaded —
+     * verdicts stay open ("let it ring") rather than taking the process
+     * down; the next [rebuild] or [preload] retries.
      */
-    fun ensureLoaded() {
+    fun preload() {
         if (loaded) return
-            synchronized(this) {
+        scope.launch(Dispatchers.IO) {
+            runCatching { loadNow() }
+                .onFailure { Log.e(TAG, "preload failed; verdicts stay open until next rebuild", it) }
+        }
+    }
+
+    /** Synchronous read; only ever runs off the main thread (see [preload]). */
+    private fun loadNow() {
+        synchronized(this) {
             if (loaded) return
-            feed = activeFeedNumbers(db.spamDao().allSync())
+            val rows = db.spamDao().allSync()
+            feed = activeFeedNumbers(rows)
             user = db.userBlockDao().allSync().flatMap { indexForms(it.number) }.toHashSet()
             val now = System.currentTimeMillis()
             val t = mutableMapOf<String, Long>()
@@ -93,13 +128,27 @@ class SpamStore(
                 for (f in indexForms(a.number)) t[f] = a.expiresAt
             }
             temp = t
+            community = communityCounts(rows)
             loaded = true
         }
     }
 
+    /** Community rows → form-indexed max report count (see [community]). */
+    private fun communityCounts(rows: List<SpamEntry>): Map<String, Int> {
+        val m = mutableMapOf<String, Int>()
+        for (r in rows) {
+            if (r.origin != SpamEntry.ORIGIN_COMMUNITY) continue
+            for (f in indexForms(r.number)) {
+                if (r.reports > (m[f] ?: 0)) m[f] = r.reports
+            }
+        }
+        return m.toMap()
+    }
+
     /** Background rebuild; also called after every mutation. */
     suspend fun rebuild() {
-        val f = activeFeedNumbers(db.spamDao().all())
+        val rows = db.spamDao().all()
+        val f = activeFeedNumbers(rows)
         val u = db.userBlockDao().all().flatMap { indexForms(it.number) }.toHashSet()
         val now = System.currentTimeMillis()
         db.tempAllowDao().purge(now)
@@ -110,6 +159,7 @@ class SpamStore(
         feed = f
         user = u
         temp = t
+        community = communityCounts(rows)
         loaded = true
     }
 
@@ -120,9 +170,21 @@ class SpamStore(
      *  3. temporary allow — beats downloaded data and prefix rules, loses to user blocks
      *  4. spam feed — exact match on known spam numbers
      *  5. premium-rate prefix rule — SA toll ranges, when enabled
+     *  6. suspected community spam — LABEL ONLY, checked last: when
+     *     community reporting is on and the count reaches the threshold,
+     *     the call still rings, but the log row and notification carry
+     *     "Suspected spam (N community reports)". Never blocks.
      */
     fun verdict(handle: String?, deviceCountry: String?): Verdict {
-        ensureLoaded()
+        if (!loaded) {
+            // Cold store: the process may have been killed and restarted by
+            // the OS, and the background load has not landed yet. A
+            // synchronous read here would throw on the main thread, so this
+            // one call rings while the load runs; every call after the load
+            // lands is fully protected.
+            preload()
+            return Verdict.PASS
+        }
         val cands = NumberNormalizer.candidates(handle, deviceCountry)
         if (cands.isEmpty()) return Verdict.PASS
         if (NumberNormalizer.isEmergency(handle)) return Verdict.PASS
@@ -131,8 +193,14 @@ class SpamStore(
         val now = System.currentTimeMillis()
         for (c in cands) if (temp[c]?.let { it > now } == true) return Verdict.PASS
         for (c in cands) if (c in feed) return Verdict(true, Reason["feed"])
-        if (settings.current.premiumRules) {
+        val s = settings.current
+        if (s.premiumRules) {
             for (c in cands) if (PrefixRules.isPremium(c)) return Verdict(true, Reason["premium"])
+        }
+        if (s.communityEnabled) {
+            for (c in cands) community[c]?.let { n ->
+                if (n >= s.communityThreshold) return Verdict(false, "Suspected spam ($n community reports)")
+            }
         }
         return Verdict.PASS
     }
@@ -216,6 +284,14 @@ class SpamStore(
     suspend fun feedSynced(origin: String, entries: List<SpamEntry>) {
         db.spamDao().deleteByOrigin(origin)
         db.spamDao().insertAll(entries.map { it.copy(origin = origin) })
-        feed = activeFeedNumbers(db.spamDao().all())
+        val rows = db.spamDao().all()
+        feed = activeFeedNumbers(rows)
+        // Only a community sync changes community rows; everything else
+        // leaves the counts map untouched.
+        if (origin == SpamEntry.ORIGIN_COMMUNITY) community = communityCounts(rows)
+    }
+
+    companion object {
+        private const val TAG = "SpamStore"
     }
 }

@@ -23,6 +23,9 @@ object NumberNormalizer {
      */
     val EMERGENCY = setOf("112", "911", "999", "10111", "10128", "10177", "10133", "10122")
 
+    /** Placeholder logged for calls that arrive with no handle (private). */
+    const val UNKNOWN = "unknown"
+
     val COUNTRY_CODE = mapOf(
         "ZA" to "27",
         "US" to "1",
@@ -236,6 +239,7 @@ object NumberNormalizer {
 
     /** Human display: SA numbers as 0XX XXX XXXX, others as +digits. */
     fun display(digits: String, deviceCountry: String?): String {
+        if (digits == UNKNOWN) return "Unknown caller"
         val cc = deviceCountry?.uppercase()?.takeIf { it.length == 2 }?.let { COUNTRY_CODE[it] }
         if (cc == "27") {
             val national = when {

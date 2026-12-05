@@ -32,8 +32,16 @@ data class AppSettings(
     val syncHours: Int = 6,
     val wifiOnly: Boolean = true,
     val callShieldEnabled: Boolean = true,
-    /** Built-in bundled South African community snapshot (assets/spam_sa.json). */
-    val saEnabled: Boolean = true,
+    /**
+     * Community reports: opt-in, default OFF. When on, the app fetches the
+     * community server's signed snapshot and labels calls whose numbers many
+     * users have reported as "suspected spam". The label never blocks a call.
+     */
+    val communityEnabled: Boolean = false,
+    /** Base URL of the community report server ("" = not configured). */
+    val communityUrl: String = "",
+    /** Community report count at which a call gets the "suspected spam" label. */
+    val communityThreshold: Int = 3,
     /** User-added URL feeds. */
     val feeds: List<FeedConfig> = emptyList(),
     val onboarded: Boolean = false,

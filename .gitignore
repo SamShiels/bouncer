@@ -6,3 +6,5 @@ local.properties
 *.iml
 captures/
 .cxx/
+/server/bouncer-server
+/server/snapshots/

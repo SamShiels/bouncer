@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.sam.bouncer.BouncerApp
@@ -228,9 +229,81 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Block lists", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "The built-in CallShield database, the bundled South African community " +
-                            "list, and any feeds you add are managed on the Sources tab.",
+                        "The built-in CallShield database, the community snapshot, and any feeds " +
+                            "you add are managed on the Sources tab.",
                         style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+
+        item {
+            PaperCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Community reports", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Opt-in. When on, Bouncer fetches a signed snapshot of numbers the " +
+                                    "community has reported and labels calls to them “Suspected spam”. " +
+                                    "A label never blocks a call.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Switch(
+                            checked = settings.communityEnabled,
+                            onCheckedChange = { v ->
+                                scope.launch {
+                                    app.feeds.setCommunityEnabled(v)
+                                }
+                            },
+                        )
+                    }
+                    OutlinedTextField(
+                        value = settings.communityUrl,
+                        onValueChange = { v ->
+                            scope.launch {
+                                app.settings.update { it.copy(communityUrl = v) }
+                            }
+                        },
+                        label = { Text("Server URL (https://…)") },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Label at", style = MaterialTheme.typography.bodyMedium)
+                        OutlinedTextField(
+                            value = settings.communityThreshold.toString(),
+                            onValueChange = { v ->
+                                val n = v.filter { it.isDigit() }.toIntOrNull() ?: 0
+                                scope.launch {
+                                    app.settings.update { it.copy(communityThreshold = n.coerceIn(1, 100)) }
+                                }
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.width(88.dp),
+                            label = { Text("reports") },
+                        )
+                        Text(
+                            "Label a call when this many users have reported the number.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Text(
+                        "What leaves the phone: only when you tap “Report” on a blocked call — the " +
+                            "number, a random device ID Bouncer generated for itself, and the app version. " +
+                            "No account, no contact data, no telemetry.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -351,6 +424,9 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                         "How blocking works: a layered check on every incoming or outgoing call — " +
                             "emergency numbers always pass, then your block list, then your 24 h permits, " +
                             "then the spam database (exact match), then the premium-rate rule. " +
+                            "When community reports are on, a call to a number the community has " +
+                            "reported is checked last of all: it gets a “Suspected spam” label, and " +
+                            "the call still rings. " +
                             "A blocked call is rejected or silenced, and you get a notification with " +
                             "“Permit 24 h” and “Block permanently” actions. " +
                             "Blocking happens in memory in about two seconds; no cloud, no account, " +
@@ -359,13 +435,13 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                     )
                     Text(
                         "Data: the CallShield community database (MIT license, US-centric), a " +
-                            "bundled South African community list (community reports from " +
-                            "whocallsme.co.za, petsplace.co.za and checkjobscam.co.za, snapshotted " +
-                            "at build time) plus the premium-rate prefix rule above. No " +
-                            "comprehensive public South African spam database exists — add your " +
-                            "own feed on the Sources tab if you find one. Feed numbers are community " +
-                            "reports, not verdicts: if one is wrong, “Permit 24 h” lets them call " +
-                            "back.",
+                            "signed snapshot of community reports — served by the Bouncer report " +
+                            "server, seeded from the public lists at whocallsme.co.za, " +
+                            "petsplace.co.za and checkjobscam.co.za — plus the premium-rate prefix " +
+                            "rule above. The snapshot is signed, and the app verifies the signature " +
+                            "against a key embedded in the app before trusting it. It labels calls; " +
+                            "it never blocks them. Feed numbers are community reports, not verdicts: " +
+                            "if one is wrong, “Permit 24 h” lets them call back.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

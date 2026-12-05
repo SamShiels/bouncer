@@ -29,60 +29,28 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import com.sam.bouncer.BouncerApp
-import com.sam.bouncer.data.BlockedCall
-import com.sam.bouncer.data.BouncerDatabase
+import com.sam.bouncer.data.CallLog
 import com.sam.bouncer.data.NumberNormalizer
-import com.sam.bouncer.data.sources.SpamSource
-import com.sam.bouncer.data.SyncWorker
 import com.sam.bouncer.ui.AddNumberDialog
 import com.sam.bouncer.ui.DoubleRule
-import com.sam.bouncer.ui.DottedLeader
 import com.sam.bouncer.ui.MonoText
 import com.sam.bouncer.ui.PaperCard
 import com.sam.bouncer.ui.SectionHeader
 import com.sam.bouncer.ui.Stamp
 import com.sam.bouncer.ui.StampTone
-import kotlinx.coroutines.flow.map
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-
-/** A source row for the home "Directories" card. */
-private data class SourceRow(
-    val id: String,
-    val name: String,
-    val version: String?,
-    val count: Int,
-)
 
 private data class HomeData(
-    val sources: List<SourceRow>,
-    val lastSync: Long?,
-    val recent: List<BlockedCall>,
+    val recent: List<CallLog>,
 )
 
 private suspend fun loadHomeData(app: BouncerApp): HomeData {
-    val rows = app.activeSources().map { s ->
-        SourceRow(
-            id = s.id,
-            name = s.displayName,
-            version = app.metaString(BouncerDatabase.sourceVersionKey(s.id)),
-            count = app.db.spamDao().countByOrigin(s.id),
-        )
-    }
-    val last = app.metaString(BouncerDatabase.META_LAST_SYNC)?.toLongOrNull()
-    val recent = app.db.blockedCallDao().recent(3)
-    return HomeData(rows, last, recent)
+    return HomeData(app.db.callLogDao().recent(3))
 }
-
-private val timeFmt = SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault())
 
 /**
  * The cover page: the book's title, whether protection is active, and a
- * glance at what the directories hold.
+ * glance at the recent ledger entries.
  */
 @Composable
 fun HomeScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
@@ -93,18 +61,9 @@ fun HomeScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
     val screeningAvailable by roles.screeningAvailable
 
     var data by remember { mutableStateOf<HomeData?>(null) }
-    var syncing by remember { mutableStateOf(false) }
     var addOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { data = loadHomeData(app) }
-    LaunchedEffect(Unit) {
-        val wm = WorkManager.getInstance(app)
-        wm.getWorkInfosForUniqueWorkFlow(SyncWorker.WORK_NOW)
-            .map { it.firstOrNull() }
-            .collect { info ->
-                syncing = info?.state == WorkInfo.State.RUNNING
-            }
-    }
 
     val active = screening || (redirection && settings.silentForward)
 
@@ -172,38 +131,6 @@ fun HomeScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
 
         item {
             PaperCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader("Directories")
-                    val d = data
-                    if (d == null) {
-                        Text("Loading…", style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        d.sources.forEach { s ->
-                            DottedLeader(
-                                label = s.name,
-                                value = "${if (s.version != null) "v${s.version} · " else ""}${s.count} numbers",
-                            )
-                        }
-                        if (d.lastSync != null) {
-                            MonoText(
-                                "last update ${timeFmt.format(Date(d.lastSync))}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                        TextButton(
-                            enabled = !syncing,
-                            onClick = { app.syncNow() },
-                            modifier = Modifier.padding(top = 4.dp),
-                        ) { Text(if (syncing) "Checking…" else "Check for updates") }
-                    }
-                }
-            }
-        }
-
-        item {
-            PaperCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -238,16 +165,21 @@ fun HomeScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                                     NumberNormalizer.display(c.number, app.deviceCountry()),
                                     style = MaterialTheme.typography.titleSmall,
                                 )
+                                val label = when {
+                                    !c.blocked -> "Rang"
+                                    c.direction == "out" -> "Redirected to voicemail"
+                                    else -> c.reason
+                                }
                                 Text(
-                                    c.reason,
+                                    label,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
                             Stamp(
-                                "Blocked",
-                                tone = StampTone.Red,
+                                if (c.blocked) "Blocked" else "Rang",
+                                tone = if (c.blocked) StampTone.Red else StampTone.Ink,
                                 doubleFrame = false,
                                 rotation = 0f,
                             )

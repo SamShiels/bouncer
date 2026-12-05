@@ -17,9 +17,10 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Syncs every enabled feed. Per feed: a cheap version check first (a 512-byte
- * Range read for CallShield, a plain GET for custom feeds); the full snapshot
- * is only fetched when the token changed or is unknown. The feed's table is
- * replaced transactionally; the in-memory store is rebuilt afterwards.
+ * Range read for CallShield, an If-None-Match GET for the community snapshot,
+ * a plain GET for custom feeds); the full snapshot is only fetched when the
+ * token changed or is unknown. The feed's table is replaced transactionally;
+ * the in-memory store is rebuilt afterwards.
  * A source that fails is logged and skipped — a dead feed must never take
  * down a working one.
  */
@@ -36,9 +37,12 @@ class SyncWorker(
 
         for (s in sources) {
             try {
-                val remote = s.latestVersion()
-                if (remote == null) Log.w(TAG, "${s.id}: no version info from feed; will fetch full snapshot")
+                // Local version first: sources can use it to make the check
+                // conditional (the community snapshot sends If-None-Match
+                // and costs nothing on a 304).
                 val local = app.metaString(BouncerDatabase.sourceVersionKey(s.id))
+                val remote = s.latestVersion(local)
+                if (remote == null) Log.w(TAG, "${s.id}: no version info from feed; will fetch full snapshot")
                 if (remote != null && remote == local) {
                     app.clearMeta(BouncerDatabase.sourceErrorKey(s.id))
                     continue

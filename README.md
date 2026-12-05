@@ -23,6 +23,11 @@ Bouncer asks for both during onboarding:
 If a role is not granted, the app degrades gracefully: the block list, log
 and settings keep working, but nothing is actually blocked.
 
+The **Ledger** tab logs every call the phone receives — blocked, silenced,
+rang, or unknown (no handle) — with the verdict that applied, plus any
+outbound call Bouncer forwarded to voicemail, so you can audit what the
+app saw.
+
 ## Verdict rules (in order)
 
 1. **Emergency floor** — 112, 10111, 10128, 10177, 10133, 10122 (SA), 911,
@@ -99,8 +104,8 @@ Last-Modified.
 
 ## Privacy
 
-- All data (block list, blocked-call log, feed cache, settings) lives in a
-  local Room database. `allowBackup=false`.
+- All data (block list, call log — every received call — feed cache,
+  settings) lives in a local Room database. `allowBackup=false`.
 - Network traffic is only outbound HTTPS/HTTP to the feed URLs.
 - No account, no telemetry, no analytics, no ads.
 
@@ -186,7 +191,7 @@ The simulator also reports the two states that most often make blocking
 invisible on a real device (see checklist below) and posts the same
 notification the service would — its "Permit 24 h" / "Block permanently"
 actions apply real state, so use a number you don't expect calls from. It
-never writes a row to the blocked-call log.
+never writes a row to the call log.
 
 What it does *not* test is Android's own hand-off — Telecom binding the
 screening service and actually cutting the call — which only a real call (or
@@ -280,7 +285,7 @@ offline from the first install.
 ```
 app/src/main/java/com/sam/bouncer/
   BouncerApp.kt          wiring, channels, first-run seeds, meta helpers
-  call/ScreenCallService.kt  CallScreeningService: reject or silence
+  call/ScreenCallService.kt  CallScreeningService: reject/silence/pass, logs every call
   call/RedirectService.kt    CallRedirectionService: silent forward
   call/Notifier.kt           blocked-call notification + action receiver
   data/SpamStore.kt          in-memory verdict engine (the hot path)
@@ -295,6 +300,13 @@ app/src/main/java/com/sam/bouncer/
 app/src/test/java/…          JVM unit tests (normalizer, rules, store, sources, feeds)
 scripts/make_seed.py         CallShield seed generator
 scripts/make_sa_seed.py      SA community snapshot generator
+server/                      community report database (Go + Postgres, append-only)
+  schema.sql                 reports table + least-privilege roles (the append-only guarantee)
+  main.go                    subcommands: initdb / serve / aggregate / verify / genkey
+  api.go                     report pipeline (validate, rate-limit, dedup, insert)
+  aggregate.go               signed nightly snapshot + sybil policy
+  web.go                     anonymous web reporting + snapshot serving
+  README.md                  security model, setup, threat model
 ```
 
 One deliberate deviation from stock WorkManager: its androidx.startup
