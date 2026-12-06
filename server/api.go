@@ -46,6 +46,8 @@ func cmdServe(args []string) error {
 	fs := newFlagSet("serve")
 	db := fs.String("db", envOr("BOUNCER_DB", "postgres://bouncer_writer@127.0.0.1:5432/bouncer"),
 		"DSN — use the bouncer_writer role")
+	schema := fs.String("schema", envOr("BOUNCER_SCHEMA", ""),
+		"schema holding the tables (multi-schema hosts such as Supabase); empty = the DSN's default search_path")
 	addr := fs.String("addr", envOr("BOUNCER_ADDR", "127.0.0.1:8480"), "listen address")
 	tokenSalt := fs.String("salt", envOr("BOUNCER_SALT", ""), "secret salt for hashing report tokens")
 	ipSalt := fs.String("ip-salt", envOr("BOUNCER_IP_SALT", ""), "secret salt for hashing client IPs")
@@ -55,7 +57,11 @@ func cmdServe(args []string) error {
 	if *tokenSalt == "" || *ipSalt == "" {
 		return errors.New("-salt and -ip-salt (or BOUNCER_SALT / BOUNCER_IP_SALT) are required")
 	}
-	st, err := newStore(*db)
+	dsn, err := withSchema(*db, *schema)
+	if err != nil {
+		return err
+	}
+	st, err := newStore(dsn)
 	if err != nil {
 		return err
 	}

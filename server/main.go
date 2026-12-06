@@ -75,3 +75,15 @@ func envOr(env, def string) string {
 	}
 	return def
 }
+
+func envOrBool(env string, def bool) bool {
+	if v := os.Getenv(env); v != "" {
+		switch v {
+		case "1", "true", "yes":
+			return true
+		case "0", "false", "no":
+			return false
+		}
+	}
+	return def
+}

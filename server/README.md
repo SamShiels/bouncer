@@ -74,8 +74,61 @@ docker run -d --name bouncer-pg \
 
 Every flag has an environment fallback: `BOUNCER_DB`, `BOUNCER_ADDR`,
 `BOUNCER_SALT`, `BOUNCER_IP_SALT`, `BOUNCER_SNAPDIR`, `BOUNCER_SIGN_KEY`,
-`BOUNCER_ADMIN_DSN`, `BOUNCER_DBNAME`, `BOUNCER_WRITER_PASS`,
-`BOUNCER_READER_PASS`, `BOUNCER_SNAP_URL`.
+`BOUNCER_ADMIN_DSN`, `BOUNCER_DBNAME`, `BOUNCER_SCHEMA`,
+`BOUNCER_NO_CREATE_DB`, `BOUNCER_WRITER_PASS`, `BOUNCER_READER_PASS`,
+`BOUNCER_SNAP_URL`.
+
+## Deploying to Supabase
+
+Supabase hosts Postgres only — it cannot run the Go server (no Go runtime;
+Edge Functions are Deno). Topology: `serve` and the nightly `aggregate` run
+on any small Go host (VPS, Fly.io, Render, …) and connect to the Supabase
+project over the Postgres wire protocol. The REST/Realtime APIs are not used.
+
+Two Supabase constraints shape the commands:
+
+- **One database per project** (the `postgres` DB; no `CREATE DATABASE`).
+  `initdb -no-create-db` deploys into a schema `bouncer` inside it instead,
+  and `serve`/`aggregate` take `-schema bouncer` (or `BOUNCER_SCHEMA`).
+  Bonus: PostgREST only serves the `public` schema, so the `bouncer` schema
+  is invisible to Supabase's REST API.
+- **The `postgres` role is a superuser**, so `initdb` creates the
+  least-privilege roles as usual. If role creation is ever refused, paste
+  `schema.sql` into the SQL editor and run the two
+  `ALTER ROLE … WITH LOGIN PASSWORD …` statements there.
+
+Use the **direct** connection string (Dashboard → Settings → Database), not
+the pooler — the server holds 4 connections, and `initdb` runs DDL:
+
+```sh
+# 1. Signing key (once). Seed → aggregate's environment; public key → the
+#    app's SnapshotSource.EMBEDDED_PUBKEY, shipped in an app release.
+./bouncer-server aggregate -genkey
+
+# 2. One-time init, as postgres (direct, TLS)
+./bouncer-server initdb \
+  -db "postgresql://postgres:<project-password>@db.<project-ref>.supabase.co:5432/postgres?sslmode=require" \
+  -no-create-db -db-name bouncer \
+  -writer-pass '…strong…' -reader-pass '…strong…'
+
+# 3. 24/7 API (any Go host, Go ≥ 1.27)
+BOUNCER_DB="postgresql://bouncer_writer:<writer-pass>@db.<ref>.supabase.co:5432/postgres?sslmode=require" \
+BOUNCER_SCHEMA=bouncer \
+BOUNCER_SALT='…secret…' BOUNCER_IP_SALT='…secret…' \
+BOUNCER_SNAPDIR=/var/lib/bouncer/snapshots \
+./bouncer-server serve -addr 0.0.0.0:8480
+
+# 4. Nightly (cron on the same host, so it shares the snapshot directory)
+BOUNCER_DB="postgresql://bouncer_reader:<reader-pass>@db.<ref>.supabase.co:5432/postgres?sslmode=require" \
+BOUNCER_SCHEMA=bouncer BOUNCER_SIGN_KEY=<seed-hex> \
+BOUNCER_SNAPDIR=/var/lib/bouncer/snapshots \
+./bouncer-server aggregate
+```
+
+Caveat: the free plan **pauses the project after a week without database
+activity** — a 24/7 `serve` keeps it awake, but if the host ever goes quiet
+for 7 days the database sleeps until the next connection. Accept that or use
+a paid plan.
 
 ## Endpoints
 

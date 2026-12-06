@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"fmt"
+	"net/url"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -23,6 +24,26 @@ func openDB(dsn string) (*sql.DB, error) {
 		return nil, fmt.Errorf("connect: %w", err)
 	}
 	return db, nil
+}
+
+// withSchema returns dsn with the server-side search_path pinned to schema,
+// so the unqualified table names in this code resolve to <schema>.tables.
+// An empty schema returns the DSN unchanged (tables in the default path).
+func withSchema(dsn, schema string) (string, error) {
+	if schema == "" {
+		return dsn, nil
+	}
+	if !identRe.MatchString(schema) {
+		return "", fmt.Errorf("schema must match [A-Za-z0-9_]+")
+	}
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return "", err
+	}
+	q := u.Query()
+	q.Set("options", "-c search_path="+schema)
+	u.RawQuery = q.Encode()
+	return u.String(), nil
 }
 
 // store wraps the database. The API uses it as the writer role, the

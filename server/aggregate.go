@@ -80,6 +80,8 @@ func cmdAggregate(args []string) error {
 	fs := newFlagSet("aggregate")
 	db := fs.String("db", envOr("BOUNCER_DB", "postgres://bouncer_reader@127.0.0.1:5432/bouncer"),
 		"DSN — use the bouncer_reader role")
+	schema := fs.String("schema", envOr("BOUNCER_SCHEMA", ""),
+		"schema holding the tables (multi-schema hosts such as Supabase); empty = the DSN's default search_path")
 	snapDir := fs.String("snapdir", envOr("BOUNCER_SNAPDIR", "snapshots"), "snapshot directory")
 	key := fs.String("key", envOr("BOUNCER_SIGN_KEY", ""), "P-256 signing seed, hex (32 bytes)")
 	genkey := fs.Bool("genkey", false, "print a new signing keypair and exit")
@@ -100,7 +102,11 @@ func cmdAggregate(args []string) error {
 	if err != nil {
 		return errors.New("-key: invalid P-256 seed: " + err.Error())
 	}
-	st, err := newStore(*db)
+	dsn, err := withSchema(*db, *schema)
+	if err != nil {
+		return err
+	}
+	st, err := newStore(dsn)
 	if err != nil {
 		return err
 	}
