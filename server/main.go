@@ -17,8 +17,8 @@
 //	initdb     create the database, tables and least-privilege roles
 //	serve      run the HTTP API (report, view, snapshot)
 //	aggregate  build the signed nightly snapshot
-//	verify     verify a snapshot's Ed25519 signature
-//	genkey     print a new Ed25519 signing keypair (hex)
+//	verify     verify a snapshot's signature
+//	genkey     print a new P-256 signing keypair (hex)
 package main
 
 import (
@@ -57,7 +57,7 @@ usage: bouncer-server <command> [flags]
   serve      run the HTTP API (report, view, snapshot)
   aggregate  build the signed nightly snapshot
   verify     verify a snapshot's signature
-  genkey     print a new Ed25519 signing keypair (hex)`)
+  genkey     print a new P-256 signing keypair (hex)`)
 		return
 	}
 	if err != nil {

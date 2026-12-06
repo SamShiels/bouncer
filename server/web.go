@@ -174,8 +174,9 @@ func (s *server) handleWebReport(w http.ResponseWriter, r *http.Request) {
 
 // handleSnapshot serves the signed snapshot files.
 //
-//	GET /snapshot/latest       — latest body; X-Sig carries the Ed25519
-//	                             signature (base64) over the exact bytes,
+//	GET /snapshot/latest       — latest body; X-Sig carries the ECDSA
+//	                             P-256 signature (base64 ASN.1 DER) over
+//	                             the exact bytes,
 //	                             X-Version/ETag carry the version.
 //	                             If-None-Match matching the ETag → 304.
 //	GET /snapshot/<v>.json    — a specific historical version (immutable)

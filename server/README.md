@@ -34,13 +34,14 @@ everything that was reported.
 `{"version","generated","total_reports","numbers":[],"counts":[],"first_seen":[],"last_seen":[]}`
 — parallel arrays, sorted by count desc. `version = YYYY-MM-DD-` + first 8 hex
 of a content hash. The signature is **not** in the JSON: it is delivered as
-the `X-Sig` header (base64 Ed25519 over the exact served bytes) and as `.sig`
-sidecar files. The app verifies the signature before trusting anything.
+the `X-Sig` header (base64 ASN.1 DER ECDSA P-256 over the exact served bytes)
+and as `.sig` sidecar files. The app verifies the signature before trusting
+anything.
 
 ## Setup
 
-Prerequisites: Go ≥ 1.22, a Postgres 14+ database, Docker (optional, for the
-database).
+Prerequisites: Go ≥ 1.27 (the snapshot signing uses the modern crypto/ecdsa
+API), a Postgres 14+ database, Docker (optional, for the database).
 
 ```sh
 # 1. Database (scratch/example)

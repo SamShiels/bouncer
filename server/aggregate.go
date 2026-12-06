@@ -1,7 +1,8 @@
 package main
 
 import (
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -80,7 +81,7 @@ func cmdAggregate(args []string) error {
 	db := fs.String("db", envOr("BOUNCER_DB", "postgres://bouncer_reader@127.0.0.1:5432/bouncer"),
 		"DSN — use the bouncer_reader role")
 	snapDir := fs.String("snapdir", envOr("BOUNCER_SNAPDIR", "snapshots"), "snapshot directory")
-	key := fs.String("key", envOr("BOUNCER_SIGN_KEY", ""), "Ed25519 signing seed, hex")
+	key := fs.String("key", envOr("BOUNCER_SIGN_KEY", ""), "P-256 signing seed, hex (32 bytes)")
 	genkey := fs.Bool("genkey", false, "print a new signing keypair and exit")
 	fs.Parse(args)
 	if *genkey {
@@ -90,22 +91,36 @@ func cmdAggregate(args []string) error {
 		return errors.New("-key (or BOUNCER_SIGN_KEY) required — run 'genkey' first")
 	}
 	seed, err := hex.DecodeString(*key)
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return errors.New("-key must be a hex Ed25519 seed (64 hex chars)")
+	if err != nil || len(seed) != 32 {
+		return errors.New("-key must be a hex P-256 seed (64 hex chars)")
+	}
+	// ParseRawPrivateKey validates the scalar (0 < d < n) and rebuilds the
+	// public key, so the seed alone is the whole signing credential.
+	priv, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), seed)
+	if err != nil {
+		return errors.New("-key: invalid P-256 seed: " + err.Error())
 	}
 	st, err := newStore(*db)
 	if err != nil {
 		return err
 	}
-	return buildSnapshot(st, *snapDir, ed25519.NewKeyFromSeed(seed))
+	return buildSnapshot(st, *snapDir, priv)
 }
 
 func cmdGenKey() error {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return err
 	}
-	fmt.Println("seed (private — keep it secret):", hex.EncodeToString(priv.Seed()))
+	seed, err := priv.Bytes()
+	if err != nil {
+		return err
+	}
+	pub, err := priv.PublicKey.Bytes()
+	if err != nil {
+		return err
+	}
+	fmt.Println("seed (private — keep it secret):", hex.EncodeToString(seed))
 	fmt.Println("public (embed in the app):       ", hex.EncodeToString(pub))
 	return nil
 }
@@ -113,7 +128,7 @@ func cmdGenKey() error {
 // buildSnapshot runs the aggregate as the reader role, signs the result,
 // and writes <version>.json/.sig plus refreshed latest.json/latest.sig.
 // Every version is kept forever: the snapshot history is append-only too.
-func buildSnapshot(st *store, dir string, priv ed25519.PrivateKey) error {
+func buildSnapshot(st *store, dir string, priv *ecdsa.PrivateKey) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -166,7 +181,14 @@ func buildSnapshot(st *store, dir string, priv ed25519.PrivateKey) error {
 	if err != nil {
 		return err
 	}
-	sig := ed25519.Sign(priv, body)
+	// Signature is ASN.1 DER over SHA-256(body) — the same encoding Android's
+	// JCA "SHA256withECDSA" verifier expects, which is what makes it
+	// verifiable cross-language.
+	sum := sha256.Sum256(body)
+	sig, err := ecdsa.SignASN1(rand.Reader, priv, sum[:])
+	if err != nil {
+		return err
+	}
 	writeSnapFile := func(name string, data []byte) error {
 		return os.WriteFile(filepath.Join(dir, name), data, 0o644)
 	}
@@ -184,7 +206,13 @@ func buildSnapshot(st *store, dir string, priv ed25519.PrivateKey) error {
 		return err
 	}
 	// The public key lives next to the snapshots; the app ships it embedded.
-	if err := writeSnapFile("key.pub", []byte(hex.EncodeToString(priv.Public().(ed25519.PublicKey))+"\n")); err != nil {
+	// SEC1 uncompressed 04 ‖ x ‖ y (65 bytes, hex) — the bytes the app's JCA
+	// verifier splits into its ECPublicKeySpec.
+	pub, err := priv.PublicKey.Bytes()
+	if err != nil {
+		return err
+	}
+	if err := writeSnapFile("key.pub", []byte(hex.EncodeToString(pub)+"\n")); err != nil {
 		return err
 	}
 	included := 0
@@ -196,19 +224,19 @@ func buildSnapshot(st *store, dir string, priv ed25519.PrivateKey) error {
 	return nil
 }
 
-// cmdVerify checks a snapshot's Ed25519 signature. -src is a URL (the
-// server's /snapshot/latest) or a local file (with a .sig sidecar).
+// cmdVerify checks a snapshot's ECDSA (SHA-256, P-256) signature. -src is a
+// URL (the server's /snapshot/latest) or a local file (with a .sig sidecar).
 func cmdVerify(args []string) error {
 	fs := newFlagSet("verify")
 	src := fs.String("src", envOr("BOUNCER_SNAP_URL", ""), "snapshot URL or local file")
-	key := fs.String("key", "", "Ed25519 public key, hex")
+	key := fs.String("key", "", "P-256 public key, hex (x ‖ y, 128 chars)")
 	fs.Parse(args)
 	if *src == "" || *key == "" {
 		return errors.New("-src and -key are required")
 	}
 	pub, err := hex.DecodeString(*key)
-	if err != nil || len(pub) != ed25519.PublicKeySize {
-		return errors.New("-key must be a hex Ed25519 public key (64 hex chars)")
+	if err != nil || len(pub) != 65 {
+		return errors.New("-key must be a hex uncompressed P-256 public key (04 ‖ x ‖ y, 130 hex chars)")
 	}
 	var body, sigB64 []byte
 	var versionHdr string
@@ -254,7 +282,12 @@ func cmdVerify(args []string) error {
 	if versionHdr != "" && snap.Version != versionHdr {
 		return fmt.Errorf("SIGNATURE INVALID (version mismatch: header %q, body %q)", versionHdr, snap.Version)
 	}
-	if !ed25519.Verify(ed25519.PublicKey(pub), body, sig) {
+	pubKey, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), pub)
+	if err != nil {
+		return errors.New("-key: invalid public key: " + err.Error())
+	}
+	sum := sha256.Sum256(body)
+	if !ecdsa.VerifyASN1(pubKey, sum[:], sig) {
 		return errors.New("SIGNATURE INVALID")
 	}
 	fmt.Printf("OK: %s (%d numbers, %d bytes)\n", snap.Version, len(snap.Numbers), len(body))

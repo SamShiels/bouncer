@@ -1,6 +1,6 @@
 package com.sam.bouncer.data.sources
 
-import com.sam.bouncer.crypto.Ed25519
+import com.sam.bouncer.crypto.SnapshotVerifier
 import com.sam.bouncer.data.NumberNormalizer
 import com.sam.bouncer.data.SpamEntry
 import com.squareup.moshi.JsonDataException
@@ -17,7 +17,7 @@ import okio.BufferedSource
  *
  * The server (server/aggregate.go) aggregates the reports the app and the
  * web form send it, then publishes one JSON document of number → report
- * counts, signed with an Ed25519 key. The app verifies the signature
+ * counts, signed with an ECDSA (P-256) key. The app verifies the signature
  * before trusting anything: the public key is pinned here at compile time
  * ([EMBEDDED_PUBKEY]), so a re-keyed server or a tampered snapshot surfaces
  * as a visible sync error — never silent trust.
@@ -63,7 +63,7 @@ class SnapshotSource(
             throw IOException("Snapshot signature is not valid base64")
         }
         val body = r.body.readByteArray()
-        if (!Ed25519.verify(Ed25519.decodeKey(publicKey), body, sig)) {
+        if (!SnapshotVerifier.verify(publicKey, body, sig)) {
             throw IOException(
                 "Snapshot signature invalid — server key does not match the embedded key " +
                     "(server re-keyed, or bytes altered in transit)",
@@ -79,15 +79,15 @@ class SnapshotSource(
 
     companion object {
         /**
-         * The community server's Ed25519 public key, pinned at compile time
-         * (64 hex chars = 32 bytes). A server that re-keys must ship a new
-         * app: a snapshot signed by any other key is refused with a visible
-         * error, never silently trusted.
+         * The community server's P-256 public key, pinned at compile time
+         * (130 hex chars = SEC1 uncompressed 04 ‖ x ‖ y). A server that
+         * re-keys must ship a new app: a snapshot signed by any other key
+         * is refused with a visible error, never silently trusted.
          *
          * TEMPORARY: the unit-test fixture key; replaced by the canonical
          * key at end-to-end bring-up.
          */
-        const val EMBEDDED_PUBKEY = "0024d7a8f9fc18eed8b0e36cb9cb333cfaf533c07cfafc29afc66883db1e593b"
+        const val EMBEDDED_PUBKEY = "047a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2a8ca25580f2626fe579062ff1b99ff91c24a0da06fb32b5be20148c9249f5650"
 
         data class Parsed(val version: String?, val entries: List<SpamEntry>)
 
