@@ -15,7 +15,7 @@ import okio.BufferedSource
 /**
  * The community report server's signed snapshot.
  *
- * The server (server/aggregate.go) aggregates the reports the app and the
+ * The server (server/deno) aggregates the reports the app and the
  * web form send it, then publishes one JSON document of number → report
  * counts, signed with an ECDSA (P-256) key. The app verifies the signature
  * before trusting anything: the public key is pinned here at compile time
@@ -84,15 +84,16 @@ class SnapshotSource(
          * re-keys must ship a new app: a snapshot signed by any other key
          * is refused with a visible error, never silently trusted.
          *
-         * TEMPORARY: the unit-test fixture key; replaced by the canonical
-         * key at end-to-end bring-up.
+         * Canonical production key (generated with `bouncer-server genkey`,
+         * seed kept server-side as BOUNCER_SIGN_KEY, recorded in
+         * keys/SECRETS.txt). The unit tests use their own fixture keypair.
          */
-        const val EMBEDDED_PUBKEY = "047a593180860c4037c83c12749845c8ee1424dd297fadcb895e358255d2c7d2b2a8ca25580f2626fe579062ff1b99ff91c24a0da06fb32b5be20148c9249f5650"
+        const val EMBEDDED_PUBKEY = "040735fc18cae7b03757294d78a84b4451becad663657e58cf11af66933aadf314e582681ded60b8a17135529446aea0b26e905aa0e8cef3d03fc3449dd3621a07"
 
         data class Parsed(val version: String?, val entries: List<SpamEntry>)
 
         /**
-         * Parses the aggregate.go snapshot shape: a top-level object with
+         * Parses the snapshot shape: a top-level object with
          * parallel numbers[]/counts[] arrays (generated / first_seen /
          * last_seen / total_reports are metadata and are skipped). Length
          * (5–15 digits, mirroring the server's numberRe) and the emergency
