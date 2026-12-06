@@ -1,0 +1,7 @@
+{
+  "nodeModulesDir": "auto",
+  "imports": {
+    "pg": "npm:pg@8.23.1",
+    "@types/pg": "npm:@types/pg@8.23.1"
+  }
+}

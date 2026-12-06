@@ -9,3 +9,4 @@ captures/
 /server/bouncer-server
 /server/snapshots/
 /keys/
+node_modules/

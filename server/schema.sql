@@ -1,11 +1,15 @@
 -- Bouncer community report database — schema
 --
 -- Append-only by construction. Two least-privilege roles:
---   bouncer_writer  INSERT + SELECT  (the API: inserts reports, reads for dedup/limits)
---   bouncer_reader  SELECT           (the aggregate job: reads only)
--- Neither role can UPDATE or DELETE anything. The guarantee lives in the
--- grants, not in application code: even a fully compromised API process
--- cannot modify or erase history.
+--   bouncer_writer  INSERT + SELECT on reports, SELECT on snapshots
+--                   (the API: inserts reports, reads for dedup/limits,
+--                   serves snapshots — cannot write either table)
+--   bouncer_reader  SELECT on reports, INSERT on snapshots
+--                   (the aggregate job: reads the raw log, appends signed
+--                   snapshots — cannot write reports)
+-- Neither role can UPDATE or DELETE anything, including snapshots. The
+-- guarantee lives in the grants, not in application code: even a fully
+-- compromised API process cannot modify or erase history.
 
 CREATE TABLE IF NOT EXISTS reports (
     id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -34,3 +38,20 @@ DO $$ BEGIN CREATE ROLE bouncer_reader; EXCEPTION WHEN duplicate_object THEN NUL
 GRANT INSERT, SELECT ON reports TO bouncer_writer;
 GRANT USAGE ON SEQUENCE reports_id_seq TO bouncer_writer;
 GRANT SELECT ON reports TO bouncer_reader;
+
+-- Derived, signed nightly snapshots. payload is the exact JSON bytes the
+-- signature covers; version is deterministic (date + content hash), so
+-- re-running the aggregate is an idempotent no-op (UNIQUE + DO NOTHING).
+-- The API role only SELECTs (it serves them); the reader role only
+-- INSERTs (the aggregate appends them). Neither can UPDATE or DELETE.
+CREATE TABLE IF NOT EXISTS snapshots (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    version    TEXT NOT NULL UNIQUE,
+    generated  TIMESTAMPTZ NOT NULL,
+    payload    TEXT NOT NULL,
+    sig        TEXT NOT NULL
+);
+
+GRANT SELECT ON snapshots TO bouncer_writer;
+GRANT INSERT ON snapshots TO bouncer_reader;
+GRANT USAGE ON SEQUENCE snapshots_id_seq TO bouncer_reader;
