@@ -53,13 +53,14 @@ private val timeFmt = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
  * "Redirected".
  * Per row:
  *  - blocked rows: "Permit 24 h" (temporary allow, false-positive fix) and
- *    "Block" (move into the permanent personal block list)
+ *    "Block" (opens the Directory with this number prefilled; confirming
+ *    there moves it into the permanent personal block list)
  *  - rang rows: "Block" only — permitting a number that already rang is a
  *    no-op
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BlockedLogScreen(app: BouncerApp) {
+fun BlockedLogScreen(app: BouncerApp, onBlock: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var log by remember { mutableStateOf<List<CallLog>>(emptyList()) }
     var tick by remember { mutableIntStateOf(0) }
@@ -117,7 +118,7 @@ fun BlockedLogScreen(app: BouncerApp) {
                             )
                             DotLeader(Modifier.weight(1f).height(6.dp).padding(horizontal = 8.dp))
                             MonoText(
-                                NumberNormalizer.display(c.number, app.deviceCountry()),
+                                NumberNormalizer.displayExpanded(c.number, app.deviceCountry()),
                                 style = MaterialTheme.typography.titleMedium,
                             )
                         }
@@ -153,16 +154,14 @@ fun BlockedLogScreen(app: BouncerApp) {
                                 }
                             }
                             IconButton(
+                                enabled = NumberNormalizer.clean(c.number).isNotEmpty(),
                                 onClick = {
-                                    scope.launch {
-                                        app.store.addUserBlock(c.number, "From call log", app.deviceCountry())
-                                        tick++
-                                    }
+                                    onBlock(NumberNormalizer.displayExpanded(c.number, app.deviceCountry()))
                                 },
                             ) {
                                 Icon(
                                     Icons.Filled.Block,
-                                    contentDescription = "Block ${c.number} permanently",
+                                    contentDescription = "Block ${c.number}",
                                 )
                             }
                         }

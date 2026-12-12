@@ -74,7 +74,6 @@ class SpamStore(
     private fun activeOrigins(): Set<String> {
         val s = settings.current
         val o = LinkedHashSet<String>()
-        if (s.callShieldEnabled) o += SpamEntry.ORIGIN_CALLSHIELD
         for (f in s.feeds) if (f.enabled) o += f.id
         return o
     }

@@ -282,7 +282,7 @@ private fun DonePage(roles: RoleState, onFinished: () -> Unit) {
 
 /**
  * The community list: what it is, how it keeps personal data out of the
- * database, and the opt-in. Longer than the other pages, so it scrolls.
+ * database, and the on/off switch. Longer than the other pages, so it scrolls.
  * Enabling with a blank server URL fills in the public default
  * (FeedManager.setCommunityEnabled), so the toggle works out of the box.
  */
@@ -306,11 +306,13 @@ private fun CommunityPage(app: BouncerApp) {
         PaperCard(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Join the community list", style = MaterialTheme.typography.titleMedium)
+                    Text("On by default", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Share your reports with the public database. By default it only " +
-                            "warns you during a call; blocking is a setting in the Colophon. " +
-                            "You can change all of this any time on the Sources tab.",
+                        "Bouncer downloads the community's list of reported numbers. By " +
+                            "default a matching call still rings — a card just shows how often " +
+                            "the number has been reported. Switch it off here or any time on " +
+                            "the Sources tab, and choose in the Colophon whether it should " +
+                            "block.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

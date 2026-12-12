@@ -1,10 +1,8 @@
 package com.sam.bouncer
 
-import com.sam.bouncer.data.SpamEntry
-import com.sam.bouncer.data.sources.CallShieldSource
 import com.sam.bouncer.data.sources.FeedFetcher
 import com.sam.bouncer.data.sources.FetchResult
-import com.sam.bouncer.data.sources.SeedLoader
+import com.sam.bouncer.data.sources.SnapshotSource
 import com.sam.bouncer.data.sources.UrlSource
 import kotlinx.coroutines.runBlocking
 import okio.BufferedSource
@@ -40,88 +38,6 @@ class SourcesTest {
      * not a pre-populated Buffer. */
     private fun body(text: String): BufferedSource =
         Buffer().apply { writeString(text, StandardCharsets.UTF_8) }.inputStream().source().buffer()
-
-    // ---------- CallShield ----------
-
-    private val callShieldUrl =
-        "https://raw.githubusercontent.com/SysAdminDoc/CallShield/master/data/spam_numbers.json"
-
-    @Test
-    fun `callshield version check uses a Range read`() = runBlocking {
-        val fetcher = FakeFetcher(mapOf(
-            callShieldUrl to FetchResult(true, 206, emptyMap(), body("""{"version": 55,"updated":"2026-10-10","numbers":["""")),
-        ))
-        val source = CallShieldSource(fetcher)
-        assertEquals("55", source.latestVersion())
-        assertEquals("bytes=0-511", fetcher.lastHeaders["Range"])
-        assertEquals(1, fetcher.calls)
-    }
-
-    @Test
-    fun `callshield version check returns null on hard failure`() = runBlocking {
-        val fetcher = FakeFetcher(mapOf(callShieldUrl to FetchResult(false, 404, emptyMap(), Buffer())))
-        assertNull(CallShieldSource(fetcher).latestVersion())
-    }
-
-    @Test
-    fun `callshield version falls back to HEAD etag when range is broken`() = runBlocking {
-        val fetcher = FakeFetcher(
-            responses = mapOf(callShieldUrl to FetchResult(false, 403, emptyMap(), Buffer())),
-            methodResponses = mapOf("$callShieldUrl|HEAD" to FetchResult(true, 200, mapOf("ETag" to "\"abc123\""), Buffer())),
-        )
-        assertEquals("abc123", CallShieldSource(fetcher).latestVersion())
-        assertEquals("HEAD", fetcher.lastMethod)
-        assertEquals(2, fetcher.calls)
-    }
-
-    @Test
-    fun `callshield streaming parse extracts numbers and filters`() = runBlocking {
-        val pad = "x".repeat(300)
-        val json = """
-            {
-              "version": 55,
-              "updated": "2026-10-10",
-              "numbers": [
-                {"number": "+15551234567", "type": "robocall", "reports": 42},
-                {"number": "+18887654321", "type": "scam", "reports": 7},
-                {"number": "123", "type": "robocall", "reports": 1},
-                {"number": "+1911", "type": "robocall", "reports": 1},
-                {"number": "", "type": "robocall", "reports": 1},
-                {"number": "+441234567890", "type": "scam", "reports": 3, "extra": {"ignored": true, "pad": "$pad"}}
-              ]
-            }
-        """.trimIndent()
-        val fetcher = FakeFetcher(mapOf(callShieldUrl to FetchResult(true, 200, emptyMap(), body(json))))
-        val entries = CallShieldSource(fetcher).fetchAllWithVersion().entries
-        val numbers = entries.map { it.number }.toSet()
-        assertEquals(setOf("15551234567", "18887654321", "441234567890"), numbers)
-        assertTrue(entries.all { it.origin == "callshield" })
-        val byNumber = entries.associateBy { it.number }
-        assertEquals("robocall", byNumber["15551234567"]?.type)
-        assertEquals(42, byNumber["15551234567"]?.reports)
-    }
-
-    @Test
-    fun `callshield fetch failure throws`() = runBlocking {
-        val fetcher = FakeFetcher(mapOf(callShieldUrl to FetchResult(false, 500, emptyMap(), Buffer())))
-        val failed = try {
-            CallShieldSource(fetcher).fetchAllWithVersion()
-            null
-        } catch (e: Exception) {
-            e
-        }
-        assertTrue(failed is java.io.IOException)
-    }
-
-    @Test
-    fun `callshield full fetch recovers version from its own body`() = runBlocking {
-        val json = """{"version": 56, "updated": "2026-10-28", "numbers": [{"number": "+15551234567", "type": "robocall", "reports": 1}]}"""
-        val fetcher = FakeFetcher(mapOf(callShieldUrl to FetchResult(true, 200, emptyMap(), body(json))))
-        val f = CallShieldSource(fetcher).fetchAllWithVersion()
-        assertEquals("56", f.version)
-        assertEquals(listOf("15551234567"), f.entries.map { it.number })
-        assertEquals(1, fetcher.calls) // one request, no second download
-    }
 
     // ---------- UrlSource ----------
 
@@ -202,39 +118,34 @@ class SourcesTest {
         assertTrue(entries.isEmpty())
     }
 
-    // ---------- SeedLoader ----------
+    // ---------- SnapshotSource ----------
+
+    // P-256 key derived from the fixed 0x0102…0020 seed — the same key as
+    // SnapshotVerifierTest's V2_PUB (one generator, shared vectors). The
+    // signature is ASN.1 DER base64'd, exactly as the server emits in
+    // X-Sig.
+    private val SNAP_PUB = "04515c3d6eb9e396b904d3feca7f54fdcd0cc1e997bf375dca515ad0a6c3b4035f4536be3a50f318fbf9a5475902a221502bef0d57e08c53b2cc0a56f17d9f9354"
+    private val SNAP_SIG_B64 = "MEUCIQDogoGbPwpeQUhmaW3iIPsaw5GqjFrKfKVlbm78GRPvfAIgbHL0jNbU74/BGaMH29d6MyLu0gY/sRnZGGmKw24cDGI="
+    private val SNAP_BODY =
+        """{"version":"v-test-1","generated":"2026-12-12T00:00:00Z","total_reports":9,"numbers":["27110262434","2712345678","0821234567"],"counts":[5,3,1]}"""
 
     @Test
-    fun `seed parse reads parallel arrays`() {
-        val json = """
-            {
-              "version": "55",
-              "updated": "2026-10-10",
-              "source": "callshield",
-              "numbers": ["+15551234567", "011 123 4567", "911"],
-              "types": ["robocall", "scam", "robocall"],
-              "reports": [42, 7, 1]
-            }
-        """.trimIndent()
-        val seed = SeedLoader().parse(json)
-        assertEquals("55", seed.version)
-        assertEquals("2026-10-10", seed.updated)
-        assertEquals("callshield", seed.source)
-        val byNumber = seed.entries.associateBy { it.number }
-        assertEquals(setOf("15551234567", "0111234567"), byNumber.keys)
-        assertEquals("robocall", byNumber["15551234567"]?.type)
-        assertEquals(42, byNumber["15551234567"]?.reports)
-        // emergency entry filtered out
-        assertTrue(byNumber.keys.none { it == "10111" || it == "911" || it == "112" })
-    }
-
-    @Test
-    fun `seed parse tolerates missing type and report entries`() {
-        val json = """{"version": "1", "numbers": ["15551234567", "15559999999"], "types": ["robocall"], "reports": [1]}"""
-        val seed = SeedLoader().parse(json)
-        assertEquals(2, seed.entries.size)
-        val byNumber = seed.entries.associateBy { it.number }
-        assertEquals("spam", byNumber["15559999999"]?.type)
-        assertEquals(1, byNumber["15559999999"]?.reports)
+    fun `snapshot source reads lower-case header names`() = runBlocking {
+        // OkHttp lower-cases wire header names (HTTP/2 mandates it), while
+        // the server sends X-Sig/X-Version in mixed case. The lookups must
+        // be case-insensitive or every community sync fails with
+        // "Snapshot has no X-Sig signature header".
+        val fetcher = FakeFetcher(mapOf(
+            "https://snap.example/bouncer/snapshot/latest" to FetchResult(
+                true, 200,
+                mapOf("x-sig" to SNAP_SIG_B64, "x-version" to "v-test-1"),
+                body(SNAP_BODY),
+            ),
+        ))
+        val source = SnapshotSource(fetcher, "https://snap.example/bouncer", SNAP_PUB)
+        assertEquals("v-test-1", source.latestVersion(null))
+        val f = source.fetchAllWithVersion()
+        assertEquals("v-test-1", f.version)
+        assertEquals(listOf("27110262434", "2712345678", "0821234567"), f.entries.map { it.number })
     }
 }

@@ -68,21 +68,10 @@ private suspend fun loadFeedRows(app: BouncerApp): List<FeedRow> {
     val s = app.settings.current
     val rows = mutableListOf<FeedRow>()
     rows += FeedRow(
-        id = SpamEntry.ORIGIN_CALLSHIELD,
-        name = "CallShield community DB",
-        subtitle = "Built-in · 51k+ numbers, US-centric · syncs live",
-        url = null,
-        count = app.db.spamDao().countByOrigin(SpamEntry.ORIGIN_CALLSHIELD),
-        version = app.metaString(BouncerDatabase.sourceVersionKey(SpamEntry.ORIGIN_CALLSHIELD)),
-        error = app.metaString(BouncerDatabase.sourceErrorKey(SpamEntry.ORIGIN_CALLSHIELD)),
-        enabled = s.callShieldEnabled,
-        removable = false,
-    )
-    rows += FeedRow(
         id = SpamEntry.ORIGIN_COMMUNITY,
         name = "Bouncer community reports",
         subtitle = buildString {
-            append("Signed snapshot · community report counts · ")
+                append("Shared list · community report counts · ")
             when (s.communityAction) {
                 AppSettings.COMMUNITY_ACTION_BLOCK_ALL ->
                     append(if (s.communityEnabled) "blocks reported numbers" else "off")
@@ -116,8 +105,8 @@ private suspend fun loadFeedRows(app: BouncerApp): List<FeedRow> {
 }
 
 /**
- * Sources: all the lists the book is printed from — CallShield, the
- * community snapshot, and any user-added URL feeds. Toggling a list off
+ * Sources: all the lists the book is printed from — the community
+ * snapshot, and any user-added URL feeds. Toggling a list off
  * stops it blocking immediately but keeps its numbers stored (re-enabling
  * is instant and works offline); removing a feed deletes its numbers.
  * The community row is the exception to "lists block calls": by default
@@ -215,7 +204,6 @@ fun FeedsScreen(app: BouncerApp) {
                         Switch(checked = row.enabled, onCheckedChange = { v ->
                             scope.launch {
                                 when (row.id) {
-                                    SpamEntry.ORIGIN_CALLSHIELD -> app.feeds.setCallShieldEnabled(v)
                                     SpamEntry.ORIGIN_COMMUNITY -> app.feeds.setCommunityEnabled(v)
                                     else -> app.feeds.setFeedEnabled(row.id, v)
                                 }

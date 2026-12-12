@@ -126,6 +126,8 @@ class FakeDb : BouncerDatabase() {
 // ---------- tests ----------
 
 class SpamStoreTest {
+    /** Feed id the fixture registers so feed rows are "active" origins. */
+    private val TEST_FEED = "my-feed"
 
     private fun scope() = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -140,21 +142,28 @@ class SpamStoreTest {
         val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
         val settings = SettingsRepo(db, moshi)
         val store = SpamStore(db, settings, scope())
-        if (!premiumRules) runBlocking { settings.update { it.copy(premiumRules = false) } }
+        runBlocking {
+            settings.update {
+                it.copy(
+                    premiumRules = premiumRules,
+                    feeds = listOf(FeedConfig(TEST_FEED, "Test feed", "https://x.example/l.txt")),
+                )
+            }
+        }
         runBlocking { store.rebuild() }
         return Triple(store, settings, db)
     }
 
     @Test
     fun `unknown number passes`() {
-        val (store, _, _) = fixture(feed = listOf(SpamEntry("15551234567")))
+        val (store, _, _) = fixture(feed = listOf(SpamEntry("15551234567", "spam", 1, TEST_FEED)))
         val v = store.verdict("tel:27999888777", "ZA")
         assertFalse(v.blocked)
     }
 
     @Test
     fun `feed match blocks with feed reason`() {
-        val (store, _, _) = fixture(feed = listOf(SpamEntry("15551234567", "robocall", 42)))
+        val (store, _, _) = fixture(feed = listOf(SpamEntry("15551234567", "robocall", 42, TEST_FEED)))
         val v = store.verdict("tel:+15551234567", "US")
         assertTrue(v.blocked)
         assertEquals("Known spam number", v.reason)
@@ -162,7 +171,7 @@ class SpamStoreTest {
 
     @Test
     fun `SA local form of a feed number blocks`() {
-        val (store, _, _) = fixture(feed = listOf(SpamEntry("27111234567")))
+        val (store, _, _) = fixture(feed = listOf(SpamEntry("27111234567", "spam", 1, TEST_FEED)))
         val v = store.verdict("0111234567", "ZA")
         assertTrue(v.blocked)
         assertEquals("Known spam number", v.reason)
@@ -170,7 +179,7 @@ class SpamStoreTest {
 
     @Test
     fun `feed row stored in local form blocks international dialing`() {
-        val (store, _, _) = fixture(feed = listOf(SpamEntry("0111234567")))
+        val (store, _, _) = fixture(feed = listOf(SpamEntry("0111234567", "spam", 1, TEST_FEED)))
         val v = store.verdict("+27111234567", "ZA")
         assertTrue(v.blocked)
         assertEquals("Known spam number", v.reason)
@@ -179,7 +188,7 @@ class SpamStoreTest {
     @Test
     fun `emergency floor beats feed`() {
         // 10111 is SA police; even if a feed contained it, it must pass.
-        val (store, _, _) = fixture(feed = listOf(SpamEntry("10111")))
+        val (store, _, _) = fixture(feed = listOf(SpamEntry("10111", "spam", 1, TEST_FEED)))
         assertFalse(store.verdict("tel:10111", "ZA").blocked)
         assertFalse(store.verdict("tel:112", "ZA").blocked)
         assertFalse(store.verdict("tel:911", "US").blocked)
@@ -188,7 +197,7 @@ class SpamStoreTest {
     @Test
     fun `user block beats everything`() {
         val (store, _, _) = fixture(
-            feed = listOf(SpamEntry("27821234567")),
+            feed = listOf(SpamEntry("27821234567", "spam", 1, TEST_FEED)),
             user = listOf(UserBlock("27821234567")),
         )
         val v = store.verdict("+27821234567", "ZA")
@@ -199,7 +208,7 @@ class SpamStoreTest {
     @Test
     fun `temporary allow beats feed and premium`() {
         val (store, _, db) = fixture(
-            feed = listOf(SpamEntry("27821234567")),
+            feed = listOf(SpamEntry("27821234567", "spam", 1, TEST_FEED)),
             premiumRules = true,
         )
         runBlocking { store.tempAllow("27821234567", 24 * 3600 * 1000L) }
@@ -329,7 +338,7 @@ class SpamStoreTest {
 
     @Test
     fun `temp allow stored locally also exempts international dialing`() {
-        val (store, _, _) = fixture(feed = listOf(SpamEntry("27111234567")))
+        val (store, _, _) = fixture(feed = listOf(SpamEntry("27111234567", "spam", 1, TEST_FEED)))
         runBlocking { store.tempAllow("0111234567", 24 * 3600 * 1000L) }
         assertFalse(store.verdict("+27111234567", "ZA").blocked)
     }
@@ -337,24 +346,31 @@ class SpamStoreTest {
     @Test
     fun `feedSynced replaces only its own origin`() {
         val (store, settings, db) = fixture()
-        db.spamDao.entries += SpamEntry("15551234567", "spam", 1, SpamEntry.ORIGIN_CALLSHIELD)
+        db.spamDao.entries += SpamEntry("15551234567", "spam", 1, "other-feed")
         db.spamDao.entries += SpamEntry("27119999999", "spam", 1, "my-feed")
         runBlocking {
-            settings.update { it.copy(feeds = listOf(FeedConfig("my-feed", "My feed", "https://x.example/l.txt"))) }
+            settings.update {
+                it.copy(
+                    feeds = listOf(
+                        FeedConfig("my-feed", "My feed", "https://x.example/l.txt"),
+                        FeedConfig("other-feed", "Other feed", "https://y.example/l.txt"),
+                    ),
+                )
+            }
             store.rebuild()
         }
         assertTrue(store.verdict("tel:+27119999999", "ZA").blocked)
         runBlocking {
-            store.feedSynced("my-feed", listOf(SpamEntry("27118888888")))
+            store.feedSynced("my-feed", listOf(SpamEntry("27118888888", "spam", 1, TEST_FEED)))
         }
-        // The feed's snapshot is replaced (new number only); callshield untouched
+        // The feed's snapshot is replaced (new number only); the other feed untouched
         assertFalse(db.spamDao.entries.any { it.number == "27119999999" && it.origin == "my-feed" })
         assertTrue(db.spamDao.entries.any { it.number == "27118888888" && it.origin == "my-feed" })
-        assertTrue(db.spamDao.entries.any { it.number == "15551234567" && it.origin == SpamEntry.ORIGIN_CALLSHIELD })
+        assertTrue(db.spamDao.entries.any { it.number == "15551234567" && it.origin == "other-feed" })
         // In-memory store reflects the swap
         assertTrue(store.verdict("tel:+27118888888", "ZA").blocked)
         assertFalse(store.verdict("tel:+27119999999", "ZA").blocked)
-        assertTrue(store.verdict("tel:+15551234567", "US").blocked) // callshield untouched
+        assertTrue(store.verdict("tel:+15551234567", "US").blocked) // other feed untouched
     }
 
     @Test
@@ -381,7 +397,7 @@ class SpamStoreTest {
             db.metaDao.upsert(
                 Meta(
                     BouncerDatabase.META_SETTINGS,
-                    """{"blockAction":"reject","silentForward":false,"voicemail":"","premiumRules":true,"autoSync":true,"syncHours":6,"wifiOnly":true,"callShieldEnabled":true,"saEnabled":true,"feeds":[],"onboarded":false,"customUrl":"","customEnabled":false}""",
+                    """{"blockAction":"reject","silentForward":false,"voicemail":"","premiumRules":true,"autoSync":true,"syncHours":6,"wifiOnly":true,"saEnabled":true,"feeds":[],"onboarded":false,"customUrl":"","customEnabled":false}""",
                 ),
             )
         }
@@ -481,8 +497,12 @@ class SpamStoreTest {
     @Test
     fun `preload loads in the background and the next verdict is real`() {
         val db = ColdDb()
-        db.spamDao.entries += SpamEntry("27111234567")
-        val store = SpamStore(db, SettingsRepo(db, moshi()), scope())
+        db.spamDao.entries += SpamEntry("27111234567", "spam", 1, TEST_FEED)
+        val settings = SettingsRepo(db, moshi())
+        runBlocking {
+            settings.update { it.copy(feeds = listOf(FeedConfig(TEST_FEED, "Test feed", "https://x.example/l.txt"))) }
+        }
+        val store = SpamStore(db, settings, scope())
         assertFalse(store.verdict("tel:0871234567", "ZA").blocked) // cold: rings
 
         store.preload()

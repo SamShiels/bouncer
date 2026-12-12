@@ -255,6 +255,23 @@ object NumberNormalizer {
         return if (digits.length in 7..15) "+$digits" else digits
     }
 
+    /**
+     * [display], but first conservatively expands a national form to its
+     * international form ([nationalToInternational]) so the displayed
+     * number carries its area code: "0825550134" on a South African phone
+     * shows as "082 555 0134", "5551234567" in the US as "+15551234567",
+     * "+27…" input passes through, and ambiguous numbers are left as
+     * [display] would show them. Used to prefill the add-number dialog
+     * from a Ledger row, so the row text and the dialog text match.
+     */
+    fun displayExpanded(digits: String, deviceCountry: String?): String {
+        if (digits == UNKNOWN) return display(digits, deviceCountry)
+        val d = clean(digits)
+        if (d.isEmpty()) return display(digits, deviceCountry)
+        val intl = nationalToInternational(d, deviceCountry) ?: d
+        return display(intl, deviceCountry)
+    }
+
     private fun groupSa(national: String): String {
         val d = national.filter { it.isDigit() }
         return when {

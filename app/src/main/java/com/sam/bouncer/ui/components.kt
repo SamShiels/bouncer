@@ -235,6 +235,8 @@ fun MonoText(
 /**
  * The app's core interaction: adding a number to the personal block
  * list. Used from the cover (quick add) and the Directory (FAB).
+ * [initialNumber] prefills the field — the Ledger's Block button lands
+ * here with the row's number (expanded with its area code) already typed.
  *
  * The country code is picked, not typed: type `082 555 0134`, choose
  * South Africa, and the number is stored as `27825550134`. The choice is
@@ -244,9 +246,13 @@ fun MonoText(
  * digits matter. Emergency numbers are refused.
  */
 @Composable
-fun AddNumberDialog(app: BouncerApp, onDismiss: () -> Unit) {
+fun AddNumberDialog(
+    app: BouncerApp,
+    initialNumber: String? = null,
+    onDismiss: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
-    var number by remember { mutableStateOf("") }
+    var number by remember { mutableStateOf(initialNumber.orEmpty()) }
     var note by remember { mutableStateOf("") }
     var country by remember { mutableStateOf(app.settings.current.country) }
     var countryOpen by remember { mutableStateOf(false) }

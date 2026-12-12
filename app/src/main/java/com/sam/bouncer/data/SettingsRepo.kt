@@ -31,13 +31,12 @@ data class AppSettings(
     val autoSync: Boolean = true,
     val syncHours: Int = 6,
     val wifiOnly: Boolean = true,
-    val callShieldEnabled: Boolean = true,
     /**
-     * Community reports: opt-in, default OFF. When on, the app fetches the
-     * community server's signed snapshot; what a matching call then does is
+     * Community reports: on by default (opt-out). When on, the app fetches
+     * the community server's snapshot; what a matching call then does is
      * [communityAction].
      */
-    val communityEnabled: Boolean = false,
+    val communityEnabled: Boolean = true,
     /** Base URL of the community report server. Default: the public Bouncer DB. */
     val communityUrl: String = DEFAULT_COMMUNITY_URL,
     /**

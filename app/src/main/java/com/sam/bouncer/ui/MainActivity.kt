@@ -95,19 +95,24 @@ fun AppNav(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
 
+    // One bottom-bar navigation: collapse back to the cover, reusing saved
+    // state, so each section's scroll position (and open dialogs) survives
+    // the round trip.
+    fun goTo(route: String) {
+        navController.navigate(route) {
+            popUpTo("home") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar {
                 items.forEach { item ->
                     NavigationBarItem(
                         selected = current == item.route,
-                        onClick = {
-                            navController.navigate(item.route) {
-                                popUpTo("home") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { goTo(item.route) },
                         icon = { Icon(item.icon, contentDescription = item.label) },
                         label = {
                             Text(
@@ -128,7 +133,7 @@ fun AppNav(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
             composable("home") { HomeScreen(app, launcher) }
             composable("blocklist") { BlocklistScreen(app) }
             composable("feeds") { FeedsScreen(app) }
-            composable("log") { BlockedLogScreen(app) }
+            composable("log") { BlockedLogScreen(app) { pre -> app.pendingAdd.value = pre; goTo("blocklist") } }
             composable("settings") { SettingsScreen(app, launcher) }
         }
     }

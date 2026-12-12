@@ -108,7 +108,9 @@ class FeedsTest {
     fun `legacy customUrl migrates into feeds on load`() {
         val db = FakeDb()
         val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
-        // A blob as written by 0.1.x: customUrl present, no feeds/saEnabled fields.
+        // A blob as written by an old build: customUrl present, no feeds field,
+        // and callShieldEnabled — a key that no longer exists in the settings
+        // (the loader must skip unknown keys).
         val legacy = """{"blockAction":"reject","callShieldEnabled":true,"customUrl":"https://old.example/list.txt","customEnabled":true}"""
         runBlocking { db.metaDao.upsert(Meta(BouncerDatabase.META_SETTINGS, legacy)) }
         val repo = SettingsRepo(db, moshi)
@@ -187,34 +189,19 @@ class FeedsTest {
     @Test
     fun `community toggle stops and restores labels without refetching`() {
         val f = Fixture()
-        f.seed(SpamEntry.ORIGIN_COMMUNITY, "0829876543", reports = 5) // ≥ default threshold
-        // Off by default: the row exists but labels nothing…
-        assertFalse(f.store.verdict("tel:0829876543", "ZA").reason.orEmpty().startsWith("Suspected spam"))
-        // …opt in: the label appears with no fetch (data already local).
-        runBlocking { f.manager.setCommunityEnabled(true) }
-        // Community data labels, never blocks.
-        assertFalse(f.store.verdict("tel:0829876543", "ZA").blocked)
+        f.seed(SpamEntry.ORIGIN_COMMUNITY, "0829876543", reports = 5) // ≥ default label threshold
+        // On by default: the label appears with no fetch (data already local).
+        assertFalse(f.store.verdict("tel:0829876543", "ZA").blocked) // community labels, never blocks
         assertTrue(f.store.verdict("tel:0829876543", "ZA").reason.orEmpty().startsWith("Suspected spam"))
-        assertEquals(listOf("sync"), f.syncs) // on triggers a sync
-        // Toggle off: label stops immediately, no sync.
+        assertTrue(f.syncs.isEmpty()) // load itself never triggers a sync
+        // Toggle off: the label stops immediately, no sync.
         runBlocking { f.manager.setCommunityEnabled(false) }
         assertFalse(f.store.verdict("tel:0829876543", "ZA").reason.orEmpty().startsWith("Suspected spam"))
-        assertEquals(listOf("sync"), f.syncs)
-        // Data kept: re-enabling restores the label with no refetch.
+        assertTrue(f.syncs.isEmpty())
+        // Data kept: re-enabling restores the label with no refetch and requests a sync.
         runBlocking { f.manager.setCommunityEnabled(true) }
         assertTrue(f.store.verdict("tel:0829876543", "ZA").reason.orEmpty().startsWith("Suspected spam"))
-    }
-
-    @Test
-    fun `disabling callshield stops blocking immediately`() {
-        val f = Fixture()
-        f.seed(SpamEntry.ORIGIN_CALLSHIELD, "15551234567")
-        assertTrue(f.store.verdict("tel:+15551234567", "US").blocked)
-        runBlocking { f.manager.setCallShieldEnabled(false) }
-        assertFalse(f.store.verdict("tel:+15551234567", "US").blocked)
-        runBlocking { f.manager.setCallShieldEnabled(true) }
-        assertTrue(f.store.verdict("tel:+15551234567", "US").blocked)
-        assertEquals(listOf("sync"), f.syncs) // sync on re-enable only
+        assertEquals(listOf("sync"), f.syncs)
     }
 
     @Test
@@ -222,12 +209,13 @@ class FeedsTest {
         val f = Fixture()
         f.seed("my-feed", "0821234567")
         f.seed("other-feed", "0829876543")
-        f.seed(SpamEntry.ORIGIN_CALLSHIELD, "15551234567")
+        f.seed("third-feed", "15551234567")
         runBlocking {
             f.settings.update {
                 it.copy(feeds = listOf(
                     FeedConfig("my-feed", "My feed", "https://x.example/l.txt"),
                     FeedConfig("other-feed", "Other feed", "https://y.example/l.txt"),
+                    FeedConfig("third-feed", "Third feed", "https://z.example/l.txt"),
                 ))
             }
             f.store.rebuild()

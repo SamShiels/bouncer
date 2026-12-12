@@ -66,6 +66,15 @@ fun BlocklistScreen(app: BouncerApp) {
     var blocks by remember { mutableStateOf<List<UserBlock>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var addOpen by remember { mutableStateOf(false) }
+    var prefill by remember { mutableStateOf<String?>(null) }
+
+    // One-shot prefill from the Ledger's Block button (app.pendingAdd):
+    // consume it when this screen composes — fresh or restored from the
+    // back stack — and open the dialog with the number already typed.
+    LaunchedEffect(Unit) {
+        app.pendingAdd.value?.let { prefill = it; addOpen = true }
+        app.pendingAdd.value = null
+    }
     var tick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(tick) {
@@ -154,7 +163,7 @@ fun BlocklistScreen(app: BouncerApp) {
     }
 
     if (addOpen) {
-        AddNumberDialog(app = app) { addOpen = false; tick++ }
+        AddNumberDialog(app = app, initialNumber = prefill) { addOpen = false; prefill = null; tick++ }
     }
 }
 
@@ -166,7 +175,7 @@ private fun DirectoryEntryRow(b: UserBlock, country: String?, onDelete: () -> Un
     ) {
         Column(Modifier.weight(1f)) {
             MonoText(
-                NumberNormalizer.display(b.number, country),
+                NumberNormalizer.displayExpanded(b.number, country),
                 style = MaterialTheme.typography.titleMedium,
             )
             if (b.note.isNotBlank()) {

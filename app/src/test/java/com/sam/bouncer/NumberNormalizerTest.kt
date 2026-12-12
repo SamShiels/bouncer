@@ -212,4 +212,27 @@ class NumberNormalizerTest {
             assertTrue(cc.isNotEmpty())
         }
     }
+
+    @Test
+    fun `displayExpanded expands SA local forms and groups them`() {
+        assertEquals("082 555 0134", NumberNormalizer.displayExpanded("0825550134", "ZA"))
+        assertEquals("082 555 0134", NumberNormalizer.displayExpanded("825550134", "ZA"))
+        assertEquals("082 555 0134", NumberNormalizer.displayExpanded("tel:+27825550134", "ZA"))
+    }
+
+    @Test
+    fun `displayExpanded expands a US 10 digit with the area code`() {
+        assertEquals("+15551234567", NumberNormalizer.displayExpanded("5551234567", "US"))
+    }
+
+    @Test
+    fun `displayExpanded leaves ambiguous numbers as display would`() {
+        assertEquals("+825550134", NumberNormalizer.displayExpanded("825550134", "US"))
+        assertEquals("+5551234567", NumberNormalizer.displayExpanded("5551234567", null))
+    }
+
+    @Test
+    fun `displayExpanded unknown caller`() {
+        assertEquals("Unknown caller", NumberNormalizer.displayExpanded(NumberNormalizer.UNKNOWN, "ZA"))
+    }
 }

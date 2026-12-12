@@ -1,8 +1,8 @@
 package com.sam.bouncer.data
 
 /**
- * User-facing management of block lists: add/remove/toggle URL feeds, the
- * CallShield database, and the signed community-report snapshot.
+ * User-facing management of block lists: add/remove/toggle URL feeds and
+ * the community-report snapshot.
  *
  * Toggle semantics (deliberate): disabling a list stops it blocking
  * immediately but keeps its rows in the DB, so re-enabling is instant and
@@ -39,13 +39,6 @@ class FeedManager(
     /** Enable/disable a user feed (data kept either way; see class docs). */
     suspend fun setFeedEnabled(id: String, enabled: Boolean) {
         settings.update { it.copy(feeds = it.feeds.map { f -> if (f.id == id) f.copy(enabled = enabled) else f }) }
-        store.rebuild()
-        if (enabled) onSyncNow()
-    }
-
-    /** CallShield toggle; off stops blocking on it immediately (data kept). */
-    suspend fun setCallShieldEnabled(enabled: Boolean) {
-        settings.update { it.copy(callShieldEnabled = enabled) }
         store.rebuild()
         if (enabled) onSyncNow()
     }

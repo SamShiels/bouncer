@@ -229,8 +229,7 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Block lists", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "The built-in CallShield database, the community snapshot, and any feeds " +
-                            "you add are managed on the Sources tab.",
+                        "The community list and any feeds you add are managed on the Sources tab.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -248,9 +247,9 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                         Column(Modifier.weight(1f)) {
                             Text("Community reports", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "Opt-in. When on, Bouncer fetches a signed snapshot of numbers the " +
-                                    "community has reported. What a matching call then does is " +
-                                    "your choice below; by default it only warns.",
+                                "On by default. When on, Bouncer downloads the community's list of " +
+                                    "reported numbers. What a matching call then does is your " +
+                                    "choice below; by default it only warns.",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -521,14 +520,13 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        "Data: the CallShield community database (MIT license, US-centric), a " +
-                            "signed snapshot of community reports — served by the Bouncer report " +
-                            "server, seeded from the public lists at whocallsme.co.za, " +
-                            "petsplace.co.za and checkjobscam.co.za — plus the premium-rate prefix " +
-                            "rule above. The snapshot is signed, and the app verifies the signature " +
-                            "against a key embedded in the app before trusting it. It labels calls; " +
-                            "it never blocks them. Feed numbers are community reports, not verdicts: " +
-                            "if one is wrong, “Permit 24 h” lets them call back.",
+                        "Data: the community's list of reported numbers, kept on the Bouncer report " +
+                            "server — it currently carries a few thousand South African spam " +
+                            "numbers, and grows as users report — plus the premium-rate prefix rule " +
+                            "above. Your phone checks that the list it downloads hasn't been " +
+                            "tampered with before trusting it. By default the list only labels " +
+                            "calls; it never blocks them. A listed number is a report, not a " +
+                            "verdict: if one is wrong, “Permit 24 h” lets them call back.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

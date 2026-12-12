@@ -14,10 +14,9 @@ data class SpamEntry(
     @PrimaryKey val number: String, // digits, no leading '+'
     val type: String = "spam",
     val reports: Int = 1,
-    val origin: String = ORIGIN_CALLSHIELD, // feed id, e.g. "callshield", "community", user feed slugs
+    val origin: String, // "community" or a user feed slug
 ) {
     companion object {
-        const val ORIGIN_CALLSHIELD = "callshield"
         /** Signed community-report snapshot: labels calls, never blocks. */
         const val ORIGIN_COMMUNITY = "community"
     }
@@ -79,7 +78,7 @@ interface SpamDao {
     suspend fun deleteByOrigin(origin: String)
 
     // IGNORE: the same number can appear in several lists (e.g. the
-    // community snapshot and a CallShield live sync). First writer keeps the
+    // community snapshot and a user feed). First writer keeps the
     // row; the number blocks either way, so nothing is lost that matters.
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(entries: List<SpamEntry>)

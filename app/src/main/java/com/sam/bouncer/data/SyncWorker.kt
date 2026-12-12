@@ -16,10 +16,9 @@ import com.sam.bouncer.BouncerApp
 import java.util.concurrent.TimeUnit
 
 /**
- * Syncs every enabled feed. Per feed: a cheap version check first (a 512-byte
- * Range read for CallShield, an If-None-Match GET for the community snapshot,
- * a plain GET for custom feeds); the full snapshot is only fetched when the
- * token changed or is unknown. The feed's table is replaced transactionally;
+ * Syncs every enabled feed. Per feed: a cheap version check first (an
+ * If-None-Match GET for the community snapshot, a plain GET for user feeds);
+ * the full snapshot is only fetched when the token changed or is unknown. The feed's table is replaced transactionally;
  * the in-memory store is rebuilt afterwards.
  * A source that fails is logged and skipped — a dead feed must never take
  * down a working one.

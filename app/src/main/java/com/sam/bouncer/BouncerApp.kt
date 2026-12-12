@@ -8,6 +8,8 @@ import android.os.Build
 import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.room.Room
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import com.sam.bouncer.call.Notifier
 import com.sam.bouncer.data.CallLog
 import com.sam.bouncer.data.Meta
@@ -15,14 +17,11 @@ import com.sam.bouncer.data.NumberNormalizer
 import com.sam.bouncer.data.BouncerDatabase
 import com.sam.bouncer.data.FeedManager
 import com.sam.bouncer.data.SettingsRepo
-import com.sam.bouncer.data.SpamEntry
 import com.sam.bouncer.data.SpamStore
 import com.sam.bouncer.data.SpamStore.Verdict
 import com.sam.bouncer.data.SyncWorker
-import com.sam.bouncer.data.sources.CallShieldSource
 import com.sam.bouncer.data.sources.FeedFetcher
 import com.sam.bouncer.data.sources.HttpFeedFetcher
-import com.sam.bouncer.data.sources.SeedLoader
 import com.sam.bouncer.data.sources.SnapshotSource
 import com.sam.bouncer.data.sources.SpamSource
 import com.sam.bouncer.data.sources.UrlSource
@@ -33,6 +32,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.UUID
@@ -48,6 +48,15 @@ class BouncerApp : Application() {
         private set
     lateinit var fetch: FeedFetcher
         private set
+    /**
+     * One-shot prefill for the Directory's add-number dialog: the Ledger's
+     * Block button stores the number (expanded with its area code) here and
+     * navigates; the Directory consumes it on composition and opens the
+     * dialog with the field already filled. A flow — not a navigation
+     * argument — because the bottom bar restores back-stack state, which
+     * would make route arguments stale on a restored screen.
+     */
+    val pendingAdd = MutableStateFlow<String?>(null)
     val roles: RoleState by lazy { RoleState(this).also { it.refresh() } }
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -59,9 +68,9 @@ class BouncerApp : Application() {
     val moshi: Moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
     /**
      * App-lifetime background scope. The exception handler turns any
-     * failure in the maintenance work below (seed load, settings,
-     * migration, WorkManager init — the latter is a known source of OEM
-     * crashes) into a log line instead of a cold-start process death.
+     * failure in the maintenance work below (settings, migration,
+     * WorkManager init — the latter is a known source of OEM crashes) into
+     * a log line instead of a cold-start process death.
      */
     val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e ->
@@ -109,10 +118,15 @@ class BouncerApp : Application() {
             store.preload()
             deviceToken() // first launch: mint the report identity eagerly
             settings.load()
-            loadSeedIfFirstRun()
             purgeLegacySaRows()
+            purgeLegacyCallShieldRows()
             store.migrateNumberForms(deviceCountry())
             store.rebuild()
+            // The androidx.startup WorkManager initializer is removed from
+            // the merged manifest, so initialize manually on this guarded
+            // path — it must happen before the first WorkManager.getInstance
+            // call below (or every sync throws).
+            WorkManager.initialize(this@BouncerApp, Configuration.Builder().build())
             SyncWorker.schedulePeriodic(this@BouncerApp)
             // First run: fetch fresh data right away if a network is available.
             if (settings.current.autoSync) SyncWorker.syncNow(this@BouncerApp)
@@ -128,20 +142,16 @@ class BouncerApp : Application() {
     }
 
     /**
-     * First install: load the bundled CallShield seed so the block list
-     * works offline from the very first call.
+     * One-time purge of the removed CallShield database (origin
+     * "callshield"): the live source and the bundled seed are gone, so any
+     * rows an older install synced or seeded are dead weight. Idempotent:
+     * fresh installs have no such rows. (Literal, not a constant:
+     * ORIGIN_CALLSHIELD is gone.)
      */
-    private suspend fun loadSeedIfFirstRun() {
-        if (db.metaDao().get(BouncerDatabase.META_SEED_LOADED) != null) return
-        val text = assets.open("spam_seed.json").bufferedReader().use { it.readText() }
-        val seed = SeedLoader().parse(text)
-        if (db.spamDao().countByOrigin(SpamEntry.ORIGIN_CALLSHIELD) == 0) {
-            db.spamDao().insertAll(seed.entries)
-        }
-        db.metaDao().upsert(Meta(BouncerDatabase.META_SEED_LOADED, seed.version ?: "seed"))
-        seed.version?.let {
-            db.metaDao().upsert(Meta(BouncerDatabase.sourceVersionKey(SpamEntry.ORIGIN_CALLSHIELD), it))
-        }
+    private suspend fun purgeLegacyCallShieldRows() {
+        db.spamDao().deleteByOrigin("callshield")
+        db.metaDao().delete(BouncerDatabase.sourceVersionKey("callshield"))
+        db.metaDao().delete(BouncerDatabase.sourceErrorKey("callshield"))
     }
 
     /**
@@ -174,12 +184,11 @@ class BouncerApp : Application() {
     fun activeSources(): List<SpamSource> {
         val s = settings.current
         val list = mutableListOf<SpamSource>()
-        if (s.callShieldEnabled) list += CallShieldSource(fetch)
         for (f in s.feeds) {
             if (f.enabled && f.url.isNotBlank()) list += UrlSource(f.id, f.url.trim(), fetch, f.name)
         }
-        // The signed community snapshot syncs only when the user opted in;
-        // its rows label calls ("suspected spam") and never block.
+        // The community snapshot syncs when enabled (on by default); its
+        // rows label calls ("suspected spam") — by default they never block.
         if (s.communityEnabled && s.communityUrl.isNotBlank()) {
             list += SnapshotSource(fetch, s.communityUrl.trim())
         }

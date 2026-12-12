@@ -46,7 +46,7 @@ object Notifier {
         }
         val app = BouncerApp.get()
         val nmgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        val display = NumberNormalizer.display(digits, app.deviceCountry())
+        val display = NumberNormalizer.displayExpanded(digits, app.deviceCountry())
 
         val builder = NotificationCompat.Builder(ctx, BouncerApp.CH_BLOCK)
             .setSmallIcon(R.drawable.ic_shield)

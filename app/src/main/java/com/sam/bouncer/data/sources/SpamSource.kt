@@ -21,9 +21,9 @@ interface SpamSource {
 
     /**
      * Cheap check for "did the feed change?". Returns a version token
-     * (for CallShield the integer version, for custom feeds an ETag or
-     * Last-Modified header), or null if the check failed or the server
-     * gives no version — in that case [fetchAllWithVersion] runs.
+     * (for user feeds an ETag or Last-Modified header), or null if the
+     * check failed or the server gives no version — in that case
+     * [fetchAllWithVersion] runs.
      *
      * [local] is the version token the app stored from the last sync.
      * Sources may use it to make the check conditional (the community
@@ -50,7 +50,16 @@ data class FetchResult(
     val code: Int,
     val headers: Map<String, String>,
     val body: BufferedSource,
-)
+) {
+    /**
+     * Case-insensitive lookup. Header names on the wire vary in case and
+     * HTTP/2 lowercases them all; callers write canonical (mixed-case)
+     * names, so a case-sensitive map get would miss them.
+     */
+    fun header(name: String): String? =
+        headers[name]
+            ?: headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+}
 
 /** Fetcher abstraction so JVM unit tests can stub network I/O. */
 fun interface FeedFetcher {
@@ -65,7 +74,7 @@ class HttpFeedFetcher(private val client: OkHttpClient) : FeedFetcher {
         builder.method(method, body)
         val response = client.newCall(builder.build()).execute()
         // Single-valued header view (first value wins) — enough for ETag /
-        // Last-Modified and the CallShield version read.
+        // Last-Modified.
         val single = response.headers.names().associateWith { response.header(it) ?: "" }
         // 204/304 responses carry no body; hand back an empty source so
         // conditional checks (If-None-Match) can inspect the status.
@@ -78,99 +87,6 @@ class HttpFeedFetcher(private val client: OkHttpClient) : FeedFetcher {
             headers = single,
             body = body,
         )
-    }
-}
-
-/**
- * CallShield community spam database (MIT license).
- * https://github.com/SysAdminDoc/CallShield — 51k+ numbers derived from US
- * FCC/FTC complaint data, PhoneBlock and community reports.
- *
- * The endpoint is a single JSON document with a top-level "version". The
- * update check is a 512-byte HTTP Range read; if the network path breaks
- * Range requests (some proxies/CDNs), it falls back to the ETag from a
- * HEAD. The ~50MB file is only downloaded when the version changes, and
- * parsed as a stream so memory stays flat.
- */
-class CallShieldSource(private val fetch: FeedFetcher) : SpamSource {
-    override val id = "callshield"
-    override val displayName = "CallShield community DB"
-    val url = "https://raw.githubusercontent.com/SysAdminDoc/CallShield/master/data/spam_numbers.json"
-
-    // `local` is ignored: the Range read is already cheap enough.
-    override suspend fun latestVersion(local: String?): String? = withContext(Dispatchers.IO) {
-        // Normal path: 512-byte Range read, parse the "version" field.
-        // (Read from the stream itself: a fresh network body's internal
-        // buffer is empty until bytes are requested.)
-        val r = fetch(url, "GET", null, mapOf("Range" to "bytes=0-511"))
-        if (r.ok || r.code == 206) {
-            val head = Buffer()
-            r.body.read(head, 512L)
-            Regex("\"version\"\\s*:\\s*(\\d+)").find(head.readUtf8())?.groupValues?.get(1)
-                ?.let { return@withContext it }
-        }
-        // Range broken by the network path: ETag from a HEAD (no body
-        // transferred) still identifies the content.
-        val h = fetch(url, "HEAD", null, emptyMap())
-        if (!h.ok) return@withContext null
-        (h.headers["ETag"] ?: h.headers["Last-Modified"])?.removeSurrounding("\"")
-    }
-
-    override suspend fun fetchAllWithVersion(): FetchWithVersion = withContext(Dispatchers.IO) {
-        val r = fetch(url, "GET", null, emptyMap())
-        if (!r.ok) throw IOException("CallShield fetch failed: HTTP ${r.code}")
-        // Recover the version from the first 512 bytes. The read above may
-        // also leave later bytes in the body's internal buffer (upstream
-        // delivers whole chunks), so swap the head back to the front —
-        // no second download, document order preserved.
-        val head = Buffer()
-        r.body.read(head, 512L)
-        val version = Regex("\"version\"\\s*:\\s*(\\d+)").find(head.clone().readUtf8())?.groupValues?.get(1)
-            ?: r.headers["ETag"]?.removeSurrounding("\"")
-        val buf = r.body.buffer()
-        val tail = Buffer().apply { writeAll(buf) }
-        buf.writeAll(head)
-        buf.writeAll(tail)
-        FetchWithVersion(parseCallShield(r.body), version)
-    }
-
-    companion object {
-        /** Streaming parser: only number/type/reports of each entry are retained. */
-        fun parseCallShield(src: BufferedSource): List<SpamEntry> {
-            val json = JsonReader.of(src)
-            val out = mutableListOf<SpamEntry>()
-            json.beginObject()
-            while (json.hasNext()) {
-                when (json.nextName()) {
-                    "numbers" -> {
-                        json.beginArray()
-                        while (json.hasNext()) {
-                            json.beginObject()
-                            var number: String? = null
-                            var type = "spam"
-                            var reports = 1
-                            while (json.hasNext()) {
-                                when (json.nextName()) {
-                                    "number" -> number = json.nextString()
-                                    "type" -> type = json.nextString()
-                                    "reports" -> reports = json.nextInt()
-                                    else -> json.skipValue()
-                                }
-                            }
-                            json.endObject()
-                            val digits = number?.filter { it.isDigit() }
-                            if (digits != null && digits.length in 6..15 && digits !in NumberNormalizer.EMERGENCY) {
-                                out += SpamEntry(digits, type, reports, SpamEntry.ORIGIN_CALLSHIELD)
-                            }
-                        }
-                        json.endArray()
-                    }
-                    else -> json.skipValue()
-                }
-            }
-            json.endObject()
-            return out
-        }
     }
 }
 
@@ -195,13 +111,13 @@ class UrlSource(
     override suspend fun latestVersion(local: String?): String? = withContext(Dispatchers.IO) {
         val r = fetch(url, "GET", null, emptyMap())
         if (!r.ok) return@withContext null
-        r.headers["ETag"] ?: r.headers["Last-Modified"]
+        r.header("ETag") ?: r.header("Last-Modified")
     }
 
     override suspend fun fetchAllWithVersion(): FetchWithVersion = withContext(Dispatchers.IO) {
         val r = fetch(url, "GET", null, emptyMap())
         if (!r.ok) throw IOException("Feed fetch failed: HTTP ${r.code}")
-        val version = r.headers["ETag"]?.removeSurrounding("\"") ?: r.headers["Last-Modified"]
+        val version = r.header("ETag")?.removeSurrounding("\"") ?: r.header("Last-Modified")
         FetchWithVersion(parseFeed(r.body, id), version)
     }
 
@@ -257,61 +173,5 @@ class UrlSource(
                 if (out.none { it.number == digits }) out += SpamEntry(digits, "spam", 1, origin)
             }
         }
-    }
-}
-
-/** Bundled offline seed (assets/spam_seed.json): blocking works from first install. */
-data class Seed(
-    val version: String?,
-    val updated: String?,
-    val source: String,
-    val entries: List<SpamEntry>,
-)
-
-class SeedLoader {
-    /** [origin] is the spam_entry origin for every entry (the bundled seeds use the list's own id). */
-    fun parse(json: String, origin: String = SpamEntry.ORIGIN_CALLSHIELD): Seed {
-        val r = JsonReader.of(Buffer().apply { writeString(json, StandardCharsets.UTF_8) })
-        r.beginObject()
-        var version: String? = null
-        var updated: String? = null
-        var source = ""
-        var numbers: List<String> = emptyList()
-        var types: List<String> = emptyList()
-        var reports: List<Int> = emptyList()
-        while (r.hasNext()) {
-            when (r.nextName()) {
-                "version" -> version = r.nextString()
-                "updated" -> updated = r.nextString()
-                "source" -> source = r.nextString()
-                "numbers" -> numbers = readStringArray(r)
-                "types" -> types = readStringArray(r)
-                "reports" -> reports = readIntArray(r)
-                else -> r.skipValue()
-            }
-        }
-        r.endObject()
-        val entries = numbers.mapIndexedNotNull { i, n ->
-            val digits = n.filter { it.isDigit() }
-            if (digits.length !in 6..15 || digits in NumberNormalizer.EMERGENCY) null
-            else SpamEntry(digits, types.getOrNull(i) ?: "spam", reports.getOrNull(i) ?: 1, origin)
-        }
-        return Seed(version, updated, source, entries)
-    }
-
-    private fun readStringArray(r: JsonReader): List<String> {
-        r.beginArray()
-        val out = mutableListOf<String>()
-        while (r.hasNext()) out.add(r.nextString())
-        r.endArray()
-        return out
-    }
-
-    private fun readIntArray(r: JsonReader): List<Int> {
-        r.beginArray()
-        val out = mutableListOf<Int>()
-        while (r.hasNext()) out.add(r.nextInt())
-        r.endArray()
-        return out
     }
 }

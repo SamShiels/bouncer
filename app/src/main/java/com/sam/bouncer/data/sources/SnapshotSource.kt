@@ -44,7 +44,7 @@ class SnapshotSource(
         when {
             r.code == 304 && local != null -> local
             !r.ok -> null
-            else -> r.headers["X-Version"]
+            else -> r.header("X-Version")
         }
     }
 
@@ -55,7 +55,7 @@ class SnapshotSource(
     override suspend fun fetchAllWithVersion(): FetchWithVersion = withContext(Dispatchers.IO) {
         val r = fetch("$baseUrl/snapshot/latest", "GET", null, emptyMap())
         if (!r.ok) throw IOException("Community snapshot fetch failed: HTTP ${r.code}")
-        val sigB64 = r.headers["X-Sig"]
+        val sigB64 = r.header("X-Sig")
             ?: throw IOException("Snapshot has no X-Sig signature header")
         val sig = try {
             Base64.getDecoder().decode(sigB64)
@@ -70,7 +70,7 @@ class SnapshotSource(
             )
         }
         val parsed = parseSnapshot(Buffer().apply { write(body) })
-        val version = r.headers["X-Version"] ?: parsed.version
+        val version = r.header("X-Version") ?: parsed.version
         if (parsed.version != null && version != parsed.version) {
             throw IOException("Snapshot version mismatch: header says $version, body says ${parsed.version}")
         }

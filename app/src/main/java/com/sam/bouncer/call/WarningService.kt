@@ -75,7 +75,7 @@ class WarningService : Service() {
             return START_NOT_STICKY
         }
         try {
-            val display = NumberNormalizer.display(NumberNormalizer.clean(number), app.deviceCountry())
+            val display = NumberNormalizer.displayExpanded(NumberNormalizer.clean(number), app.deviceCountry())
             val n = NotificationCompat.Builder(this, BouncerApp.CH_WARN)
                 .setSmallIcon(R.drawable.ic_shield)
                 .setContentTitle("Incoming call · $display")
@@ -115,7 +115,7 @@ class WarningService : Service() {
             return
         }
         dismissCard()
-        val display = NumberNormalizer.display(NumberNormalizer.clean(number), app.deviceCountry())
+        val display = NumberNormalizer.displayExpanded(NumberNormalizer.clean(number), app.deviceCountry())
         // An overlay window has no Activity, so nothing sets the ViewTree
         // owners ComposeView requires; hand it one that lives exactly as
         // long as the card.

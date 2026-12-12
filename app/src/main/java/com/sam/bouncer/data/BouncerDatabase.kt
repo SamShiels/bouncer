@@ -19,7 +19,6 @@ abstract class BouncerDatabase : RoomDatabase() {
 
     companion object {
         val META_SETTINGS = "settings"
-        val META_SEED_LOADED = "seed_loaded"
         val META_LAST_SYNC = "last_sync"
         val META_DEVICE_UUID = "device_uuid"
         fun sourceVersionKey(id: String) = "src_version_$id"
