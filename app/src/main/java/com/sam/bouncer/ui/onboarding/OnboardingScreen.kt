@@ -16,13 +16,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -31,16 +36,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.sam.bouncer.BouncerApp
 import com.sam.bouncer.ui.DoubleRule
 import com.sam.bouncer.ui.PaperCard
 import com.sam.bouncer.ui.RoleState
 import com.sam.bouncer.ui.Stamp
 import com.sam.bouncer.ui.StampTone
+import com.sam.bouncer.ui.community.CommunityInfo
 import kotlinx.coroutines.launch
 
 /**
- * The title page: what the book is, the keys it needs, and whether it's
- * protecting. Three pages, like the endpapers of a directory.
+ * The title page: what the book is, the keys it needs, the community list,
+ * and whether it's protecting. Four pages, like the endpapers of a directory.
  *
  * Must be a Scaffold (same as AppNav): it provides the color-scheme
  * background and LocalContentColor. Without it, text falls back to
@@ -49,12 +56,13 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun OnboardingScreen(
+    app: BouncerApp,
     roles: RoleState,
     requestRole: ActivityResultLauncher<Intent>,
     onFinished: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val pagerState = rememberPagerState { 3 }
+    val pagerState = rememberPagerState { 4 }
 
     // The system role dialog is async: advance the pager once a role is held.
     LaunchedEffect(roles.screeningHeld.value, roles.redirectionHeld.value) {
@@ -78,7 +86,8 @@ fun OnboardingScreen(
                 when (page) {
                     0 -> TitlePage()
                     1 -> KeysPage(roles, requestRole)
-                    2 -> DonePage(roles, onFinished)
+                    2 -> CommunityPage(app)
+                    3 -> DonePage(roles, onFinished)
                 }
             }
 
@@ -88,7 +97,7 @@ fun OnboardingScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                repeat(3) { i ->
+                repeat(4) { i ->
                     Box(
                         Modifier
                             .size(6.dp)
@@ -110,6 +119,7 @@ fun OnboardingScreen(
                 when (pagerState.currentPage) {
                     0 -> Button(onClick = { scope.launch { pagerState.animateScrollToPage(1) } }) { Text("Continue") }
                     1 -> Button(onClick = { scope.launch { pagerState.animateScrollToPage(2) } }) { Text("Continue") }
+                    2 -> Button(onClick = { scope.launch { pagerState.animateScrollToPage(3) } }) { Text("Continue") }
                 }
             }
         }
@@ -257,5 +267,49 @@ private fun DonePage(roles: RoleState, onFinished: () -> Unit) {
         }
         Spacer(Modifier.height(24.dp))
         Button(onClick = onFinished, modifier = Modifier.fillMaxWidth()) { Text("Start protecting") }
+    }
+}
+
+/**
+ * The community list: what it is, how it keeps personal data out of the
+ * database, and the opt-in. Longer than the other pages, so it scrolls.
+ * Enabling with a blank server URL fills in the public default
+ * (FeedManager.setCommunityEnabled), so the toggle works out of the box.
+ */
+@Composable
+private fun CommunityPage(app: BouncerApp) {
+    val scope = rememberCoroutineScope()
+    val settings by app.settings.state.collectAsState()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("The community list", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(6.dp))
+        DoubleRule(Modifier.width(72.dp))
+        Spacer(Modifier.height(12.dp))
+        CommunityInfo()
+        Spacer(Modifier.height(16.dp))
+        PaperCard(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Join the community list", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Share your reports with the public database and label calls the " +
+                            "community has flagged. You can change this any time on the " +
+                            "Sources tab.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.communityEnabled,
+                    onCheckedChange = { v -> scope.launch { app.feeds.setCommunityEnabled(v) } },
+                )
+            }
+        }
     }
 }

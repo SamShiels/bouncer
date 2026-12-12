@@ -44,6 +44,7 @@ import com.sam.bouncer.data.SpamEntry
 import com.sam.bouncer.data.SyncWorker
 import com.sam.bouncer.ui.DottedLeader
 import com.sam.bouncer.ui.MonoText
+import com.sam.bouncer.ui.community.CommunityInfo
 import com.sam.bouncer.ui.PaperCard
 import com.sam.bouncer.ui.SectionHeader
 import kotlinx.coroutines.flow.map
@@ -213,6 +214,18 @@ fun FeedsScreen(app: BouncerApp) {
                             IconButton(onClick = { confirmRemove = row }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Remove ${row.name}")
                             }
+                        }
+                    }
+                }
+            }
+            if (row.id == SpamEntry.ORIGIN_COMMUNITY) {
+                // The explainer lives right under the row so the toggle and
+                // the story of what the toggle does are on the same card stack.
+                item {
+                    PaperCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionHeader("How the community list works")
+                            CommunityInfo()
                         }
                     }
                 }

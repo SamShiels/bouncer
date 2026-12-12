@@ -134,11 +134,11 @@ Two Supabase constraints shape the commands:
    of truth).
    Secrets (Dashboard → Edge Functions → Secrets):
      BOUNCER_DB   = pooler DSN for bouncer_writer
-                    postgresql://bouncer_writer:<writer-pass>@aws-0-region.pooler.supabase.com:6543/postgres
+                    postgresql://bouncer_writer.<ref>:<writer-pass>@<pooler-host>:6543/postgres?sslmode=require
                     (the driver speaks plain Postgres wire protocol, so both
                     the pooler on 6543 and a direct 5432 DSN work)
      BOUNCER_AGGREGATE_DB = pooler DSN for bouncer_reader
-                    postgresql://bouncer_reader:<reader-pass>@aws-0-region.pooler.supabase.com:6543/postgres
+                    postgresql://bouncer_reader.<ref>:<reader-pass>@<pooler-host>:6543/postgres?sslmode=require
                     (one isolate serves the write endpoints AND the cron
                      /aggregate — the two roles can't share a DSN, so the
                      aggregate path gets its own)
@@ -159,6 +159,25 @@ Two Supabase constraints shape the commands:
 The function URL is the whole surface: the app fetches
 `<url>/snapshot/latest` and posts `<url>/report`; the web form lives at
 `<url>/`.
+
+Pooler notes (as of Dec 2026, current Supabase docs):
+
+- **Pooler host** is `aws-[INDEX]-[REGION].pooler.supabase.com`, where
+  `[INDEX]` is a pooler-cluster index, *not* derivable from the region or
+  the project ref. Copy it from the dashboard: Connect → Transaction
+  pooler.
+- **Pooler usernames** differ from direct connections: the shared pooler
+  takes `<role>.<project-ref>` (e.g. `bouncer_writer.<ref>`), plain
+  `postgres` only for direct/dedicated.
+- **Transaction mode (6543) has no prepared statements and no session
+  state**, so the code never uses named statements or `SET` — queries are
+  unnamed parameterized ones and the schema is baked into every statement
+  (see `db.ts`). The edge runtime (Deno) supports TCP, so `npm:pg` works
+  as-is.
+- **The gateway strips `/functions/v1`** before a request reaches the
+  isolate: public `/functions/v1/<fn>/x` arrives as `/<fn>/x`. The router
+  compensates via `$SUPABASE_FUNCTION_SLUG` (routing strips the slug,
+  generated links use the full public mount).
 
 Caveat: the free plan **pauses the project after a week without database
 activity**. The nightly cron connects to the database, so the project stays

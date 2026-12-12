@@ -72,7 +72,7 @@ fun Root(app: BouncerApp) {
     if (!loaded) return
 
     if (!settings.onboarded) {
-        OnboardingScreen(roles = app.roles, requestRole = launcher, onFinished = { app.markOnboarded() })
+        OnboardingScreen(app = app, roles = app.roles, requestRole = launcher, onFinished = { app.markOnboarded() })
     } else {
         AppNav(app, launcher)
     }

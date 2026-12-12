@@ -58,7 +58,13 @@ class FeedManager(
      * and works offline).
      */
     suspend fun setCommunityEnabled(enabled: Boolean) {
-        settings.update { it.copy(communityEnabled = enabled) }
+        settings.update { s ->
+            // Installs that predate the public server stored a blank URL;
+            // opting in with a blank one would silently do nothing, so fill
+            // in the default. A URL the user set is never touched.
+            val url = if (enabled && s.communityUrl.isBlank()) AppSettings.DEFAULT_COMMUNITY_URL else s.communityUrl
+            s.copy(communityEnabled = enabled, communityUrl = url)
+        }
         store.rebuild()
         if (enabled) onSyncNow()
     }

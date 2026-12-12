@@ -8,7 +8,8 @@ analytics, works offline from first install.
 
 Android lets the user designate up to one app as the **call screening**
 app (Android 11+) and one app as the **call redirection** app (Android 7+).
-Bouncer asks for both during onboarding:
+Onboarding is four pages — the cover, the keys, the community list opt-in,
+and the summary — and Bouncer asks for both roles on the keys page:
 
 - **Call screening** — every incoming call is handed to the app with ~2
   seconds to answer. Bouncer runs an in-memory lookup (no database,
@@ -65,7 +66,7 @@ contain **zero +27 numbers**. Bouncer therefore layers:
 | Layer | What it catches in SA | How it updates |
 |---|---|---|
 | CallShield community DB | International scammers who dial SA numbers; 51k+ entries, US-centric, bundled at build (v55, 51 MB JSON) | 512-byte Range version check; full download only when the version changes; streamed parse, flat memory |
-| SA community list (bundled) | **Real SA spam numbers** — 2,671 unique numbers merged from whocallsme.co.za, petsplace.co.za, checkjobscam.co.za and community reports (snapshot `2026-10-28`) | Bundled in the APK, refreshed at build time (`scripts/make_sa_seed.py`); never syncs at runtime |
+| Bouncer community snapshot (opt-in, default off) | Numbers the community has reported, with report counts. Labels calls “Suspected spam (N community reports)” — it never blocks | Nightly signed snapshot (ECDSA P-256; the public key is embedded in the app); If-None-Match check, full fetch only when the version changes |
 | Your feeds (URLs) | Any community list you add — a gist or raw URL serving a text or JSON list of numbers | ETag/Last-Modified version check; a feed may be `http://` or `https://` |
 | Premium-rate rule | SA toll/premium ranges (087, 091, 092) — the genuinely local built-in | Static, from the ICASA numbering plan |
 | Your block list | Whatever you add yourself | Instant, offline |
@@ -79,15 +80,21 @@ contain **zero +27 numbers**. Bouncer therefore layers:
 
 The **Feeds** tab manages the block lists:
 
-- Two built-in rows — **CallShield community DB** (live-syncs) and the
-  **SA community list** (bundled snapshot) — plus one row per feed you
-  add. Each row shows the number count, the last synced version, and the
-  last sync error if one happened.
+- Two built-in rows — **CallShield community DB** (live-syncs) and
+  **Bouncer community reports** (opt-in, signed snapshot) — plus one row
+  per feed you add. Each row shows the number count, the last synced
+  version, and the last sync error if one happened.
+- **The community row is different**: it only labels calls as suspected
+  spam — it never blocks. It is off by default; the switch on the row (or
+  on the onboarding page) toggles it any time, and a “How the community
+  list works” card under the row explains the hashing and links to the
+  open-source database.
 - **Add a feed** with any URL serving a text list (one number per line) or
   a JSON array of numbers, e.g. a GitHub gist. Feeds may be `http://` or
   `https://` — the app declares `usesCleartextTraffic` because community
   lists commonly live on plain-http hosts. All traffic is outbound fetches
-  of URLs you explicitly add; nothing is ever sent.
+  of URLs you explicitly add; nothing is ever sent — except one small POST
+  per reported call, if you opt in to community reports.
 - **Toggle a list off** and its numbers stop blocking immediately, but the
   rows are kept in the database — switching it back on works instantly and
   offline, no re-download. Toggling a user feed on also requests a sync.
@@ -100,13 +107,19 @@ a 512-byte `Range` request (the JSON head carries `"version": N`); if the
 host ignores Range it falls back to `HEAD` (ETag/Last-Modified); if both
 fail the full GET reports its own version from the same body/headers it
 already downloaded. User feeds use the response's ETag, else
-Last-Modified.
+Last-Modified. The community snapshot is checked with `If-None-Match`; a
+304 costs a few dozen bytes and no signature verification.
 
 ## Privacy
 
 - All data (block list, call log — every received call — feed cache,
   settings) lives in a local Room database. `allowBackup=false`.
-- Network traffic is only outbound HTTPS/HTTP to the feed URLs.
+- Network traffic is outbound HTTPS/HTTP to the feed URLs — plus, only if
+  you opt in to community reports: one small POST per reported call (the
+  number, a salted hash of a random per-app token, and a salted hash of
+  your IP; the raw token and IP never reach the database) and an inbound
+  fetch of the nightly signed snapshot, which the app verifies against its
+  embedded public key before use.
 - No account, no telemetry, no analytics, no ads.
 
 ## Building
@@ -243,7 +256,7 @@ Each step maps to a silent failure mode; run in order:
    to international form, so the block list, the block notification and the
    log all show the same number.
 
-## Regenerating the bundled seeds
+## Regenerating the bundled seed
 
 `app/src/main/assets/spam_seed.json` is generated by
 `scripts/make_seed.py`, which downloads the CallShield JSON (MIT license)
@@ -254,28 +267,17 @@ python3 scripts/make_seed.py            # re-download + regenerate
 python3 scripts/make_seed.py dump.json  # regenerate from a local copy
 ```
 
-`app/src/main/assets/spam_sa.json` is generated by
-`scripts/make_sa_seed.py`, which scrapes the public SA community lists
-(whocallsme.co.za, petsplace.co.za, checkjobscam.co.za), deduplicates, and
-writes a compact snapshot tagged with the build date:
-
-```bash
-python3 scripts/make_sa_seed.py
-```
-
 On first launch the app loads any bundled seed missing from the database
-(idempotent, keyed on the per-origin row count), so the SA list is usable
-offline from the first install.
+(idempotent, keyed on the per-origin row count), so CallShield is usable
+offline from the first install. The earlier bundled South African list was
+replaced by the community report server's signed snapshot (fetched live);
+the app purges legacy `sa` rows on start.
 
 ## Attribution
 
 - **CallShield** — community spam-number database, MIT license, by
   SysAdminDoc. Derived from public US FCC/FTC complaint data, PhoneBlock and
   community reports. https://github.com/SysAdminDoc/CallShield
-- **SA community list** — merged from the public lists at whocallsme.co.za,
-  petsplace.co.za (AA419) and checkjobscam.co.za, plus community-reported
-  numbers. Bundled snapshot dated 2026-10-28; regenerate with
-  `scripts/make_sa_seed.py`.
 - **ICASA** — South African numbering plan (2016 amendment) for the
   premium-rate NDC ranges (087, 091, 092).
 - **NCC** — National Opt-Out Registry reference (consumer opt-out).
@@ -295,18 +297,24 @@ app/src/main/java/com/sam/bouncer/
   data/SettingsRepo.kt       settings blob (Moshi) in the meta table
   data/SyncWorker.kt         WorkManager periodic + on-demand feed sync
   data/sources/SpamSource.kt CallShieldSource, UrlSource, SeedLoader, fetcher seam
+  data/sources/SnapshotSource.kt signed community snapshot (304 check, verify)
+  data/Community.kt          report POST (number, salted-hashed token)
+  crypto/SnapshotVerifier.kt ECDSA P-256 verification of snapshot signatures
   ui/…                       Compose/Material3 screens
+  ui/onboarding/OnboardingScreen.kt  four pages: cover, keys, community opt-in, done
+  ui/community/CommunityInfo.kt      shared explainer (onboarding + Sources)
   ui/feeds/FeedsScreen.kt    feed management (add, toggle, remove, sync now)
 app/src/test/java/…          JVM unit tests (normalizer, rules, store, sources, feeds)
 scripts/make_seed.py         CallShield seed generator
-scripts/make_sa_seed.py      SA community snapshot generator
-server/                      community report database (Go + Postgres, append-only)
-  schema.sql                 reports table + least-privilege roles (the append-only guarantee)
-  main.go                    subcommands: initdb / serve / aggregate / verify / genkey
-  api.go                     report pipeline (validate, rate-limit, dedup, insert)
-  aggregate.go               signed nightly snapshot + sybil policy
-  web.go                     anonymous web reporting + snapshot serving
-  README.md                  security model, setup, threat model
+server/                      community report database (append-only)
+  schema.sql                 reports + snapshots tables, least-privilege roles (the append-only guarantee)
+  main.go                    local tooling: initdb / genkey / verify
+  deno/                      the deployed port: one Supabase edge function
+    main.ts                  entry point (edge + local dev server)
+    api.ts                   routing + report pipeline (validate, rate-limit, dedup, insert)
+    snapshot.ts              signed nightly snapshot + sybil policy
+    web.ts                   anonymous web reporting + snapshot serving
+  README.md                  security model, deployment (Supabase), threat model
 ```
 
 One deliberate deviation from stock WorkManager: its androidx.startup

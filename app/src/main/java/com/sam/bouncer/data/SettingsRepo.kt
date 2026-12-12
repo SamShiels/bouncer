@@ -38,8 +38,8 @@ data class AppSettings(
      * users have reported as "suspected spam". The label never blocks a call.
      */
     val communityEnabled: Boolean = false,
-    /** Base URL of the community report server ("" = not configured). */
-    val communityUrl: String = "",
+    /** Base URL of the community report server. Default: the public Bouncer DB. */
+    val communityUrl: String = DEFAULT_COMMUNITY_URL,
     /** Community report count at which a call gets the "suspected spam" label. */
     val communityThreshold: Int = 3,
     /** User-added URL feeds. */
@@ -52,6 +52,9 @@ data class AppSettings(
     companion object {
         const val ACTION_REJECT = "reject"
         const val ACTION_SILENCE = "silence"
+        /** Public Bouncer community database (deployed Supabase edge function). */
+        const val DEFAULT_COMMUNITY_URL =
+            "https://madvwjtlilqrxneoaque.supabase.co/functions/v1/bouncer"
     }
 }
 

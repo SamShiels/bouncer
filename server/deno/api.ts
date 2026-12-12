@@ -373,17 +373,30 @@ async function handleAggregateEndpoint(req: Request, cfg: Config): Promise<Respo
 }
 
 // handleFetch is the single router used by both the self-hosted CLI and
-// the Supabase edge function. On the edge, every request arrives
-// prefixed with the function mount (/functions/v1/<fn>/...); strip it
-// for routing, and keep the mount for building prefix-aware URLs (form
-// actions, redirects, page links).
+// the Supabase edge function. On the edge the gateway strips
+// /functions/v1 before the request reaches the isolate — a request to
+// public /functions/v1/<fn>/x arrives as /<fn>/x (observed against a
+// live deploy) — so routing strips the slug from
+// $SUPABASE_FUNCTION_SLUG, while links are built with the full public
+// mount (/functions/v1/<fn>/) so the browser lands back in the gateway.
+// Self-hosted: no prefix, or a reverse proxy that preserves
+// /functions/v1/<fn>.
 export async function handleFetch(req: Request, cfg: Config): Promise<Response> {
   try {
     const url = new URL(req.url);
     const raw = url.pathname;
-    const stripped = raw.replace(/^\/functions\/v1\/[^/]+/, "");
-    const mount = stripped === raw ? "" : raw.slice(0, raw.length - stripped.length);
-    const mountDir = mount === "" ? "/" : mount + "/";
+    let stripped: string;
+    let mountDir: string;
+    const slug = Deno.env.get("SUPABASE_FUNCTION_SLUG") ?? "";
+    if (slug !== "") {
+      const pref = "/" + slug;
+      stripped = raw === pref || raw === pref + "/" ? "/" : raw.startsWith(pref + "/") ? raw.slice(pref.length) : raw;
+      mountDir = "/functions/v1/" + slug + "/";
+    } else {
+      stripped = raw.replace(/^\/functions\/v1\/[^/]+/, "");
+      const mount = stripped === raw ? "" : raw.slice(0, raw.length - stripped.length);
+      mountDir = mount === "" ? "/" : mount + "/";
+    }
     const method = req.method;
 
     if (method === "POST" && stripped === "/report") {
