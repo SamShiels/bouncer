@@ -22,6 +22,10 @@ import com.sam.bouncer.data.NumberNormalizer
  *  - silence: the call connects without ringing; the user sees the
  *             notification and answers or hangs up
  *
+ * A community-matched number in "warn" mode (the default) is a third
+ * state: the call rings normally, but [WarningService] floats a card
+ * over the dialer with the report count while it rings.
+ *
  * Pass, emergency and user-allowed numbers get an empty response — the
  * call rings normally.
  *
@@ -79,6 +83,11 @@ class ScreenCallService : CallScreeningService() {
                     responded = true
                 }
                 app.recordCall(number, verdict, notify = false)
+                // Warn tier: the call rings, but the number is in the
+                // community snapshot — float the report-count card over
+                // the dialer (no-op unless the overlay permission is
+                // granted; the notification is the fallback).
+                verdict.communityCount?.let { n -> WarningService.show(app, number, n) }
                 return
             }
 

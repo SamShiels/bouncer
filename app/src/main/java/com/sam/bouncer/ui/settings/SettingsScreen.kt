@@ -249,8 +249,8 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                             Text("Community reports", style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 "Opt-in. When on, Bouncer fetches a signed snapshot of numbers the " +
-                                    "community has reported and labels calls to them “Suspected spam”. " +
-                                    "A label never blocks a call.",
+                                    "community has reported. What a matching call then does is " +
+                                    "your choice below; by default it only warns.",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -297,6 +297,93 @@ fun SettingsScreen(app: BouncerApp, launcher: ActivityResultLauncher<Intent>) {
                             "Label a call when this many users have reported the number.",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Reported numbers",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf(
+                            AppSettings.COMMUNITY_ACTION_WARN to "Warn",
+                            AppSettings.COMMUNITY_ACTION_BLOCK_ABOVE to "Block above",
+                            AppSettings.COMMUNITY_ACTION_BLOCK_ALL to "Block all",
+                        ).forEachIndexed { i, (value, label) ->
+                            SegmentedButton(
+                                selected = settings.communityAction == value,
+                                onClick = {
+                                    scope.launch { app.settings.update { it.copy(communityAction = value) } }
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(i, 3),
+                            ) { Text(label) }
+                        }
+                    }
+                    Text(
+                        when (settings.communityAction) {
+                            AppSettings.COMMUNITY_ACTION_BLOCK_ALL ->
+                                "Block every number in the snapshot, cut off or silenced like " +
+                                    "any other block."
+                            AppSettings.COMMUNITY_ACTION_BLOCK_ABOVE ->
+                                "Block only when the report count is above the number below; " +
+                                    "below that the call rings and gets a label."
+                            else ->
+                                "Never blocks. The call rings, and while it rings a card floats " +
+                                    "over the dialer with the report count."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (settings.communityAction == AppSettings.COMMUNITY_ACTION_BLOCK_ABOVE) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Block above", style = MaterialTheme.typography.bodyMedium)
+                            OutlinedTextField(
+                                value = settings.communityBlockThreshold.toString(),
+                                onValueChange = { v ->
+                                    val n = v.filter { it.isDigit() }.toIntOrNull() ?: 0
+                                    scope.launch {
+                                        app.settings.update { it.copy(communityBlockThreshold = n.coerceIn(1, 1000)) }
+                                    }
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.width(88.dp),
+                                label = { Text("reports") },
+                            )
+                        }
+                    }
+                    if (settings.communityAction == AppSettings.COMMUNITY_ACTION_WARN) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Warning overlay", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    if (roles.overlayGranted.value)
+                                        "Granted — the card is drawn over the dialer."
+                                    else
+                                        "Needs “Display over other apps”. Without it the warning " +
+                                            "is a notification only.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (!roles.overlayGranted.value) {
+                                OutlinedButton(onClick = { launcher.launch(roles.requestOverlay()) }) {
+                                    Text("Enable")
+                                }
+                            } else {
+                                Stamp(text = "Granted", tone = StampTone.Green, doubleFrame = false, rotation = 0f)
+                            }
+                        }
                     }
                     Text(
                         "What leaves the phone: only when you tap “Report” on a blocked call — the " +

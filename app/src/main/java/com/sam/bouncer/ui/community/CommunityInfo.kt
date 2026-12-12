@@ -40,9 +40,16 @@ fun CommunityInfo(modifier: Modifier = Modifier) {
                 "holds. The same device always makes the same fingerprint, so the database can " +
                 "deduplicate and rate-limit — but the original device ID and address never " +
                 "reach the database, and even a full database leak cannot be turned back into a " +
-                "list of who reported what. The number itself is sent as-is: the list is a " +
-                "public record of reported numbers, and it only labels calls “Suspected spam” " +
-                "— it never blocks one.",
+                    "list of who reported what. The number itself is sent as-is: the list is a " +
+                    "public record of reported numbers.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        Text(
+            "What that record does to a call is your choice, and the default is the gentlest: " +
+                "the call rings, and while it rings a card floats over the dialer showing how " +
+                "many times the community has reported the number. In the Colophon you can " +
+                "instead let it block — only numbers above a report count you choose, or every " +
+                "reported number.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(

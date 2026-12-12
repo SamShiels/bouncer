@@ -26,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Collections
@@ -510,5 +511,97 @@ class SpamStoreTest {
 
         assertFalse(store.isLoaded) // the load failed; the store stays cold
         assertFalse(store.verdict("tel:0871234567", "ZA").blocked) // open, no exception
+    }
+
+    // ---- community actions: warn / block above / block all ----
+
+    private fun communityFixture(
+        reports: Int,
+        action: String,
+        blockThreshold: Int = 10,
+        labelThreshold: Int = 3,
+        enabled: Boolean = true,
+    ): Triple<SpamStore, SettingsRepo, FakeDb> {
+        val (store, settings, db) = fixture(
+            feed = listOf(SpamEntry("27829876543", reports = reports, origin = SpamEntry.ORIGIN_COMMUNITY)),
+        )
+        runBlocking {
+            settings.update {
+                it.copy(
+                    communityEnabled = enabled,
+                    communityAction = action,
+                    communityBlockThreshold = blockThreshold,
+                    communityThreshold = labelThreshold,
+                )
+            }
+            store.rebuild()
+        }
+        return Triple(store, settings, db)
+    }
+
+    @Test
+    fun `warn mode never blocks but labels and reports the count`() {
+        val (store, _, _) = communityFixture(reports = 99, action = AppSettings.COMMUNITY_ACTION_WARN)
+        val v = store.verdict("tel:+27829876543", "ZA")
+        assertFalse(v.blocked)
+        assertEquals("Suspected spam (99 community reports)", v.reason)
+        assertEquals(99, v.communityCount)
+    }
+
+    @Test
+    fun `warn mode below the label threshold rings without a label but keeps the count`() {
+        val (store, _, _) = communityFixture(reports = 1, action = AppSettings.COMMUNITY_ACTION_WARN)
+        val v = store.verdict("tel:+27829876543", "ZA")
+        assertFalse(v.blocked)
+        assertNull(v.reason)
+        assertEquals(1, v.communityCount)
+    }
+
+    @Test
+    fun `block above blocks past the threshold with a distinct reason`() {
+        val (store, _, _) = communityFixture(reports = 11, action = AppSettings.COMMUNITY_ACTION_BLOCK_ABOVE)
+        val v = store.verdict("tel:+27829876543", "ZA")
+        assertTrue(v.blocked)
+        assertEquals("Community block (11 community reports)", v.reason)
+        assertEquals(11, v.communityCount)
+    }
+
+    @Test
+    fun `block above at exactly the threshold only labels`() {
+        val (store, _, _) = communityFixture(reports = 10, action = AppSettings.COMMUNITY_ACTION_BLOCK_ABOVE)
+        val v = store.verdict("tel:+27829876543", "ZA")
+        assertFalse(v.blocked)
+        assertEquals("Suspected spam (10 community reports)", v.reason)
+    }
+
+    @Test
+    fun `block all blocks a single report`() {
+        val (store, _, _) = communityFixture(reports = 1, action = AppSettings.COMMUNITY_ACTION_BLOCK_ALL)
+        val v = store.verdict("tel:+27829876543", "ZA")
+        assertTrue(v.blocked)
+        assertEquals("Community block (1 community report)", v.reason)
+    }
+
+    @Test
+    fun `the user block list wins over a community block`() {
+        val (store, _, db) = communityFixture(reports = 50, action = AppSettings.COMMUNITY_ACTION_BLOCK_ALL)
+        db.userBlockDao.blocks["27829876543"] = UserBlock("27829876543")
+        runBlocking { store.rebuild() }
+        val v = store.verdict("tel:+27829876543", "ZA")
+        assertTrue(v.blocked)
+        assertEquals("Your block list", v.reason)
+    }
+
+    @Test
+    fun `a disabled community ignores its snapshot rows`() {
+        val (store, _, _) = communityFixture(
+            reports = 50,
+            action = AppSettings.COMMUNITY_ACTION_BLOCK_ALL,
+            enabled = false,
+        )
+        val v = store.verdict("tel:+27829876543", "ZA")
+        assertFalse(v.blocked)
+        assertNull(v.reason)
+        assertNull(v.communityCount)
     }
 }

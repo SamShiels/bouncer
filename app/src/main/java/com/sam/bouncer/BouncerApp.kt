@@ -250,6 +250,10 @@ class BouncerApp : Application() {
         channel.group = GROUP
         channel.description = "A call was blocked or silenced by Bouncer"
         mgr.createNotificationChannel(channel)
+        val warn = NotificationChannel(CH_WARN, "Spam warnings", NotificationManager.IMPORTANCE_DEFAULT)
+        warn.group = GROUP
+        warn.description = "An incoming call matched the community list (warn mode)"
+        mgr.createNotificationChannel(warn)
     }
 
     companion object {
@@ -257,6 +261,7 @@ class BouncerApp : Application() {
         const val DB_NAME = "bouncer.db"
         const val GROUP = "bouncer"
         const val CH_BLOCK = "blocked"
+        const val CH_WARN = "warn"
 
         @Volatile
         var instance: BouncerApp? = null

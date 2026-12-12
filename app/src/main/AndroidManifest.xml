@@ -5,10 +5,18 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The warn-mode card floats over the dialer. Optional: without it
+         the warning is a notification only. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- The warn-mode card lives in a foreground service (type shortService,
+         3-minute cap) for the length of the ring. The base FGS permission is
+         the only one the shortService type needs. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <!-- User-added spam feeds may be plain http (community lists on cheap
          hosts). All traffic is outbound-only fetches of feed URLs the user
-         explicitly adds; nothing is ever sent. -->
+         explicitly adds, plus one small POST to the community server when
+         the user opts in and taps "Report". -->
     <application
         android:name=".BouncerApp"
         android:icon="@mipmap/ic_launcher"
@@ -67,6 +75,15 @@
         <receiver
             android:name=".call.BlockActionReceiver"
             android:exported="false" />
+
+        <!-- Warn tier: while a community-matched call is ringing, floats
+             the report-count card over the dialer. Foreground service so
+             an OEM process kill cannot drop it mid-ring; the notification
+             is the fallback when the overlay permission is not granted. -->
+        <service
+            android:name=".call.WarningService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
 
         <!--
             WorkManager normally self-initializes through the androidx.startup

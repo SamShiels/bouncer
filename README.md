@@ -9,7 +9,8 @@ analytics, works offline from first install.
 Android lets the user designate up to one app as the **call screening**
 app (Android 11+) and one app as the **call redirection** app (Android 7+).
 Onboarding is four pages — the cover, the keys, the community list opt-in,
-and the summary — and Bouncer asks for both roles on the keys page:
+and the summary — and Bouncer asks for both roles, plus an optional
+"display over other apps" permission, on the keys page:
 
 - **Call screening** — every incoming call is handed to the app with ~2
   seconds to answer. Bouncer runs an in-memory lookup (no database,
@@ -17,6 +18,14 @@ and the summary — and Bouncer asks for both roles on the keys page:
   - *rejects* the call (`setRejectCall(true)`), or
   - *silences* it (`setSilenceCall(true)`): it connects without ringing and
     you decide from the notification.
+
+  A community-matched call can also be a third state — **warn**: it rings
+  as usual, but while it rings a card floats over the dialer showing how
+  many times the community has reported the number. What a community match
+  does is a Colophon setting: **warn** (the default — never blocks),
+  **block above** a report count you choose, or **block all** reported
+  numbers. A community block carries its own reason, "Community block
+  (N community reports)", distinct from "Your block list".
 - **Call redirection** — with "silent forward" enabled, blocked calls are
   forwarded to a number you choose (usually your voicemail) so the phone
   never rings.
@@ -66,7 +75,7 @@ contain **zero +27 numbers**. Bouncer therefore layers:
 | Layer | What it catches in SA | How it updates |
 |---|---|---|
 | CallShield community DB | International scammers who dial SA numbers; 51k+ entries, US-centric, bundled at build (v55, 51 MB JSON) | 512-byte Range version check; full download only when the version changes; streamed parse, flat memory |
-| Bouncer community snapshot (opt-in, default off) | Numbers the community has reported, with report counts. Labels calls “Suspected spam (N community reports)” — it never blocks | Nightly signed snapshot (ECDSA P-256; the public key is embedded in the app); If-None-Match check, full fetch only when the version changes |
+| Bouncer community snapshot (opt-in, default off) | Numbers the community has reported, with report counts. By default it warns during the call (a card over the dialer with the count) and labels “Suspected spam (N community reports)” — it never blocks; the Colophon can set it to block (above a count, or all) | Nightly signed snapshot (ECDSA P-256; the public key is embedded in the app); If-None-Match check, full fetch only when the version changes |
 | Your feeds (URLs) | Any community list you add — a gist or raw URL serving a text or JSON list of numbers | ETag/Last-Modified version check; a feed may be `http://` or `https://` |
 | Premium-rate rule | SA toll/premium ranges (087, 091, 092) — the genuinely local built-in | Static, from the ICASA numbering plan |
 | Your block list | Whatever you add yourself | Instant, offline |
@@ -84,10 +93,11 @@ The **Feeds** tab manages the block lists:
   **Bouncer community reports** (opt-in, signed snapshot) — plus one row
   per feed you add. Each row shows the number count, the last synced
   version, and the last sync error if one happened.
-- **The community row is different**: it only labels calls as suspected
-  spam — it never blocks. It is off by default; the switch on the row (or
-  on the onboarding page) toggles it any time, and a “How the community
-  list works” card under the row explains the hashing and links to the
+- **The community row is different**: by default it only warns during the
+  call and labels it — it never blocks; letting it block is a Colophon
+  setting. It is off by default; the switch on the row (or on the
+  onboarding page) toggles it any time, and a “How the community list
+  works” card under the row explains the hashing and links to the
   open-source database.
 - **Add a feed** with any URL serving a text list (one number per line) or
   a JSON array of numbers, e.g. a GitHub gist. Feeds may be `http://` or
@@ -120,6 +130,11 @@ Last-Modified. The community snapshot is checked with `If-None-Match`; a
   your IP; the raw token and IP never reach the database) and an inbound
   fetch of the nightly signed snapshot, which the app verifies against its
   embedded public key before use.
+- The warn-mode card is drawn by a foreground service (type `shortService`,
+  3-minute cap) that lives only for the length of the ring; it uses no
+  network. The
+  "display over other apps" permission is optional — without it the
+  warning is a notification only.
 - No account, no telemetry, no analytics, no ads.
 
 ## Building
@@ -287,9 +302,10 @@ the app purges legacy `sa` rows on start.
 ```
 app/src/main/java/com/sam/bouncer/
   BouncerApp.kt          wiring, channels, first-run seeds, meta helpers
-  call/ScreenCallService.kt  CallScreeningService: reject/silence/pass, logs every call
+  call/ScreenCallService.kt  CallScreeningService: reject/silence/warn/pass, logs every call
   call/RedirectService.kt    CallRedirectionService: silent forward
   call/Notifier.kt           blocked-call notification + action receiver
+  call/WarningService.kt     warn tier: foreground service + overlay card over the dialer
   data/SpamStore.kt          in-memory verdict engine (the hot path)
   data/FeedManager.kt        add/remove/toggle feeds, per-origin purge
   data/NumberNormalizer.kt   handle → candidate digit forms, emergency set
@@ -303,6 +319,7 @@ app/src/main/java/com/sam/bouncer/
   ui/…                       Compose/Material3 screens
   ui/onboarding/OnboardingScreen.kt  four pages: cover, keys, community opt-in, done
   ui/community/CommunityInfo.kt      shared explainer (onboarding + Sources)
+  ui/community/WarningCard.kt        the overlay card (count, block / permit / dismiss)
   ui/feeds/FeedsScreen.kt    feed management (add, toggle, remove, sync now)
 app/src/test/java/…          JVM unit tests (normalizer, rules, store, sources, feeds)
 scripts/make_seed.py         CallShield seed generator

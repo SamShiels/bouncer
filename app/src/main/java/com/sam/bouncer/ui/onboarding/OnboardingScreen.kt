@@ -82,7 +82,10 @@ fun OnboardingScreen(
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
+            // weight(1f): bound the pager to the space left by the dots and
+            // buttons below, so a long page (the community list) scrolls
+            // instead of pushing the buttons off-screen.
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
                 when (page) {
                     0 -> TitlePage()
                     1 -> KeysPage(roles, requestRole)
@@ -194,6 +197,13 @@ private fun KeysPage(roles: RoleState, requestRole: ActivityResultLauncher<Inten
                     unavailable = false,
                     onRequest = { requestRole.launch(roles.requestRedirection()) },
                 )
+                RoleRow(
+                    label = "Warning overlay",
+                    sub = "Shows a “suspected spam” card, with the report count, over the dialer",
+                    granted = roles.overlayGranted.value,
+                    unavailable = false,
+                    onRequest = { requestRole.launch(roles.requestOverlay()) },
+                )
             }
         }
     }
@@ -298,9 +308,9 @@ private fun CommunityPage(app: BouncerApp) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Join the community list", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Share your reports with the public database and label calls the " +
-                            "community has flagged. You can change this any time on the " +
-                            "Sources tab.",
+                        "Share your reports with the public database. By default it only " +
+                            "warns you during a call; blocking is a setting in the Colophon. " +
+                            "You can change all of this any time on the Sources tab.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

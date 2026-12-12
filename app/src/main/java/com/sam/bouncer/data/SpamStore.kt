@@ -32,11 +32,18 @@ class SpamStore(
     private val settings: SettingsRepo,
     private val scope: CoroutineScope,
 ) {
-    data class Verdict(val blocked: Boolean, val reason: String?) {
+    data class Verdict(val blocked: Boolean, val reason: String?, val communityCount: Int? = null) {
         companion object {
             val PASS = Verdict(false, null)
         }
     }
+
+    /**
+     * [Verdict.communityCount] is non-null when the number is in the
+     * community snapshot (and community reporting is on): the report count.
+     * A blocked verdict carries it too; the screening service shows the
+     * warning overlay only for non-blocked verdicts.
+     */
 
     private val Reason = mapOf(
         "user" to "Your block list",
@@ -49,9 +56,9 @@ class SpamStore(
     @Volatile private var temp: Map<String, Long> = emptyMap()
     /**
      * Community counts indexed like feed rows (stored form plus
-     * international expansion): form → report count. Feeds the
-     * "suspected spam" LABEL only — the suspected tier in [verdict]
-     * consults this map and never blocks on it.
+     * international expansion): form → report count. Feeds the community
+     * tier of [verdict] — label and warning overlay, or a block, depending
+     * on the community action setting.
      */
     @Volatile private var community: Map<String, Int> = emptyMap()
     @Volatile private var loaded = false
@@ -170,10 +177,13 @@ class SpamStore(
      *  3. temporary allow — beats downloaded data and prefix rules, loses to user blocks
      *  4. spam feed — exact match on known spam numbers
      *  5. premium-rate prefix rule — SA toll ranges, when enabled
-     *  6. suspected community spam — LABEL ONLY, checked last: when
-     *     community reporting is on and the count reaches the threshold,
-     *     the call still rings, but the log row and notification carry
-     *     "Suspected spam (N community reports)". Never blocks.
+     *  6. community — last word; the action follows the community setting:
+     *     "warn" (default) never blocks — at the label threshold the log
+     *     row carries "Suspected spam (N community reports)", and the count
+     *     is reported in [Verdict.communityCount] for the warning overlay;
+     *     "block above" blocks when the count is above the block threshold
+     *     (and labels between the two thresholds); "block all" blocks every
+     *     number in the snapshot ("Community block (N …)").
      */
     fun verdict(handle: String?, deviceCountry: String?): Verdict {
         if (!loaded) {
@@ -198,12 +208,27 @@ class SpamStore(
             for (c in cands) if (PrefixRules.isPremium(c)) return Verdict(true, Reason["premium"])
         }
         if (s.communityEnabled) {
-            for (c in cands) community[c]?.let { n ->
-                if (n >= s.communityThreshold) return Verdict(false, "Suspected spam ($n community reports)")
+            var n = 0
+            for (c in cands) n = maxOf(n, community[c] ?: 0)
+            if (n > 0) {
+                val block = when (s.communityAction) {
+                    AppSettings.COMMUNITY_ACTION_BLOCK_ALL -> true
+                    AppSettings.COMMUNITY_ACTION_BLOCK_ABOVE -> n > s.communityBlockThreshold
+                    else -> false
+                }
+                if (block) return Verdict(true, communityBlockReason(n), n)
+                if (n >= s.communityThreshold) return Verdict(false, "Suspected spam ($n community reports)", n)
+                // Below the label threshold: no label, but the count is
+                // reported so the warning overlay can still show it.
+                return Verdict(false, null, n)
             }
         }
         return Verdict.PASS
     }
+
+    /** Block reason for a community match, distinct from the user's own block list. */
+    private fun communityBlockReason(n: Int) =
+        if (n == 1) "Community block (1 community report)" else "Community block ($n community reports)"
 
     /**
      * One-way migration for rows written before country-aware storage:

@@ -34,12 +34,20 @@ data class AppSettings(
     val callShieldEnabled: Boolean = true,
     /**
      * Community reports: opt-in, default OFF. When on, the app fetches the
-     * community server's signed snapshot and labels calls whose numbers many
-     * users have reported as "suspected spam". The label never blocks a call.
+     * community server's signed snapshot; what a matching call then does is
+     * [communityAction].
      */
     val communityEnabled: Boolean = false,
     /** Base URL of the community report server. Default: the public Bouncer DB. */
     val communityUrl: String = DEFAULT_COMMUNITY_URL,
+    /**
+     * What a call to a community-reported number does: warn (default — the
+     * call rings, a card with the report count floats over the dialer, the
+     * Ledger row is labelled), blockAbove, or blockAll.
+     */
+    val communityAction: String = COMMUNITY_ACTION_WARN,
+    /** Report count above which a call is blocked in blockAbove mode. */
+    val communityBlockThreshold: Int = 10,
     /** Community report count at which a call gets the "suspected spam" label. */
     val communityThreshold: Int = 3,
     /** User-added URL feeds. */
@@ -52,6 +60,12 @@ data class AppSettings(
     companion object {
         const val ACTION_REJECT = "reject"
         const val ACTION_SILENCE = "silence"
+        /** Warn: never blocks; the call rings with the report-count overlay. */
+        const val COMMUNITY_ACTION_WARN = "warn"
+        /** Block only when the report count is above the block threshold. */
+        const val COMMUNITY_ACTION_BLOCK_ABOVE = "blockAbove"
+        /** Block every number in the community snapshot. */
+        const val COMMUNITY_ACTION_BLOCK_ALL = "blockAll"
         /** Public Bouncer community database (deployed Supabase edge function). */
         const val DEFAULT_COMMUNITY_URL =
             "https://madvwjtlilqrxneoaque.supabase.co/functions/v1/bouncer"
@@ -78,6 +92,13 @@ class SettingsRepo(
         // Pre-rename DBs stored the old "label" action; fall back to reject.
         if (next.blockAction !in setOf(AppSettings.ACTION_REJECT, AppSettings.ACTION_SILENCE)) {
             next = next.copy(blockAction = AppSettings.ACTION_REJECT)
+        }
+        if (next.communityAction !in setOf(
+            AppSettings.COMMUNITY_ACTION_WARN,
+            AppSettings.COMMUNITY_ACTION_BLOCK_ABOVE,
+            AppSettings.COMMUNITY_ACTION_BLOCK_ALL,
+        )) {
+            next = next.copy(communityAction = AppSettings.COMMUNITY_ACTION_WARN)
         }
         // One-time migration: the pre-0.2.0 single "custom feed" becomes the
         // first entry of `feeds`; legacy fields are cleared on next save.

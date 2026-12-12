@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.sam.bouncer.BouncerApp
+import com.sam.bouncer.data.AppSettings
 import com.sam.bouncer.data.BouncerDatabase
 import com.sam.bouncer.data.SpamEntry
 import com.sam.bouncer.data.SyncWorker
@@ -80,7 +81,17 @@ private suspend fun loadFeedRows(app: BouncerApp): List<FeedRow> {
     rows += FeedRow(
         id = SpamEntry.ORIGIN_COMMUNITY,
         name = "Bouncer community reports",
-        subtitle = "Signed snapshot · community report counts · labels calls only — never blocks",
+        subtitle = buildString {
+            append("Signed snapshot · community report counts · ")
+            when (s.communityAction) {
+                AppSettings.COMMUNITY_ACTION_BLOCK_ALL ->
+                    append(if (s.communityEnabled) "blocks reported numbers" else "off")
+                AppSettings.COMMUNITY_ACTION_BLOCK_ABOVE ->
+                    append(if (s.communityEnabled) "blocks above ${s.communityBlockThreshold} reports" else "off")
+                else ->
+                    append(if (s.communityEnabled) "warns during the call — never blocks" else "off — calls ring as usual")
+            }
+        },
         url = s.communityUrl.ifBlank { null },
         count = app.db.spamDao().countByOrigin(SpamEntry.ORIGIN_COMMUNITY),
         version = app.metaString(BouncerDatabase.sourceVersionKey(SpamEntry.ORIGIN_COMMUNITY)),
@@ -109,8 +120,9 @@ private suspend fun loadFeedRows(app: BouncerApp): List<FeedRow> {
  * community snapshot, and any user-added URL feeds. Toggling a list off
  * stops it blocking immediately but keeps its numbers stored (re-enabling
  * is instant and works offline); removing a feed deletes its numbers.
- * The community row is the exception to "lists block calls": it labels
- * suspected spam and never blocks.
+ * The community row is the exception to "lists block calls": by default
+ * it only warns during the call and labels it — it never blocks; letting
+ * it block is a Colophon setting.
  */
 @Composable
 fun FeedsScreen(app: BouncerApp) {
